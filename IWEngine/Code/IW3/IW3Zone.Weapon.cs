@@ -46,6 +46,7 @@ sealed partial class IW3Zone
 			WorldModel = Asset( XAssetType.XModel, 0x2BC ),
 			ProjectileModel = Asset( XAssetType.XModel, 0x584 ),
 			KnifeModel = Asset( XAssetType.XModel, 0x304 ),
+			ClipModel = Asset( XAssetType.XModel, 0x2FC ),
 			ViewFlash = Asset( XAssetType.Fx, 0x14C ),
 			WorldFlash = Asset( XAssetType.Fx, 0x150 ),
 			ViewShell = Asset( XAssetType.Fx, 0x20C ),
@@ -65,6 +66,7 @@ sealed partial class IW3Zone
 			ClipSize = I32( weapon + 0x338 ),
 			ShotCount = I32( weapon + 0x33C ),
 			Damage = I32( weapon + 0x34C ),
+			PlayerDamage = I32( weapon + 0x350 ),
 			MeleeDamage = I32( weapon + 0x354 ),
 			MinDamage = I32( weapon + 0x800 ),
 			MaxDamageRange = F32( weapon + 0x808 ),
@@ -114,6 +116,15 @@ sealed partial class IW3Zone
 			ExplosionDamage = I32( weapon + 0x55C ),
 			ProjectileSpeed = I32( weapon + 0x568 ),
 		};
+
+		// how well someone who is no player shoots it at each share of 4000 units, at others like them and at players
+		for ( uint i = 0; i < 2; i++ )
+		{
+			uint knots = U32( weapon + 0x774 + i * 4 );
+			int count = I32( weapon + 0x784 + i * 4 );
+			if ( IsValid( knots ) && count is > 0 and < 64 )
+				data.AccuracyGraphs[i] = Enumerable.Range( 0, count ).Select( k => new Vector2( F32( knots + (uint)k * 8 ), F32( knots + (uint)k * 8 + 4 ) ) ).ToArray();
+		}
 
 		for ( uint i = 0; i < 5; i++ )
 		{

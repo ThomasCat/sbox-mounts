@@ -47,6 +47,15 @@ public sealed class WeaponData
 	public string Name, DisplayName, GunModel, HandModel, WorldModel, AmmoName, ClipName, HudIcon, KillIcon, ProjectileModel, KnifeModel;
 	/// <summary>Effects played at the muzzle and the ejection port when firing, seen in first person and by others.</summary>
 	public string ViewFlash, WorldFlash, ViewShell, WorldShell, ViewLastShell, WorldLastShell;
+	/// <summary>The magazine on its own, as it is in the hand of someone changing it.</summary>
+	public string ClipModel;
+	/// <summary>The damage it does to a player when someone who is not one fires it.</summary>
+	public int PlayerDamage;
+	/// <summary>
+	/// How well a computer's soldier shoots it by distance: shares of 4000 units against the chance of a hit, at others of
+	/// its kind and at players. Null for one it has no numbers for.
+	/// </summary>
+	public Vector2[][] AccuracyGraphs = new Vector2[2][];
 	public WeaponKind Kind;
 	public WeaponClass Class;
 	public WeaponInventory Inventory;

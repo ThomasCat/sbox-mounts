@@ -20,6 +20,8 @@ sealed partial class IW3Zone
 			FrameRate = F32( anim + 0x28 ),
 		};
 
+		data.Motion = ReadMotion( U32( anim + 0x54 ), data.FrameCount );
+
 		int boneCount = U8( anim + 0x1B );
 		uint names = U32( anim + 0x30 );
 		if ( boneCount == 0 || !IsValid( names, 2 * boneCount ) ) return data;
@@ -75,6 +77,58 @@ sealed partial class IW3Zone
 			}
 		}
 		return data;
+	}
+
+	/// <summary>
+	/// XAnimDeltaPart: where the animation carries its player, as a translation stored like a bone's and a rotation about Z.
+	/// Each is a count of keys less one, then either the one value or the keys' frames and a pointer to their values.
+	/// </summary>
+	AnimTrack ReadMotion( uint delta, int frameCount )
+	{
+		if ( !IsValid( delta, 8 ) ) return null;
+		var track = new AnimTrack { Bone = "" };
+		uint indexSize = frameCount < 256 ? 1u : 2u;
+		int[] Frames( uint at, int keys )
+		{
+			var frames = new int[keys];
+			for ( uint i = 0; i < keys; i++ ) frames[i] = indexSize == 1 ? U8( at + i ) : U16( at + i * 2 );
+			return frames;
+		}
+
+		if ( U32( delta ) is var move && IsValid( move, 16 ) )
+		{
+			int keys = U16( move ) + 1;
+			if ( keys == 1 )
+			{
+				track.TranslationFrames = [0];
+				track.Translations = [F32( move + 4 ), F32( move + 8 ), F32( move + 12 )];
+			}
+			else if ( U32( move + 0x1C ) is var values && IsValid( values, keys * 3 ) )
+			{
+				bool small = U8( move + 2 ) != 0;
+				track.TranslationFrames = Frames( move + 0x20, keys );
+				track.Translations = new float[keys * 3];
+				for ( uint i = 0; i < keys * 3; i++ )
+					track.Translations[i] = (small ? U8( values + i ) : U16( values + i * 2 )) * F32( move + 0x10 + i % 3 * 4 ) + F32( move + 4 + i % 3 * 4 );
+			}
+		}
+
+		if ( U32( delta + 4 ) is var turn && IsValid( turn, 8 ) )
+		{
+			int keys = U16( turn ) + 1;
+			uint values = keys == 1 ? turn + 4 : U32( turn + 4 );
+			if ( IsValid( values, keys * 4 ) )
+			{
+				track.RotationFrames = keys == 1 ? [0] : Frames( turn + 8, keys );
+				track.Rotations = new float[keys * 4];
+				for ( uint i = 0; i < keys; i++ )
+				{
+					track.Rotations[i * 4 + 2] = I16( values + i * 4 ) / 32767f;
+					track.Rotations[i * 4 + 3] = I16( values + i * 4 + 2 ) / 32767f;
+				}
+			}
+		}
+		return track.TranslationFrames is null && track.RotationFrames is null ? null : track;
 	}
 
 	static void Rotations( AnimTrack track, Streams streams, int components )

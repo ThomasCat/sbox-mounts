@@ -213,6 +213,7 @@ public abstract partial class IWGameMount : BaseGameMount
 							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset) ) continue;
 						var name = zone.AssetName( type, address );
 						// of the raw files, only the levels' vision settings are looked up by name
+						if ( type == XAssetType.RawFile ) NoteNpcs( zone, name );
 						if ( type == XAssetType.RawFile && name?.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) != true ) continue;
 						if ( string.IsNullOrEmpty( name ) || name[0] == ',' ) continue;
 						if ( type == XAssetType.Localize )
@@ -304,6 +305,7 @@ public abstract partial class IWGameMount : BaseGameMount
 		MountLoops( context );
 		MountWeapons( context );
 		MountProps( context );
+		MountNpcs( context );
 	}
 
 	Zone OpenZone( string name, string path, int upTo = int.MaxValue )
@@ -567,5 +569,7 @@ public abstract partial class IWGameMount : BaseGameMount
 		_weaponInfo.Clear();
 		_goggleAnims.Clear();
 		_goggles = null;
+
+		ForgetNpcs();
 	}
 }

@@ -20,6 +20,22 @@ public sealed class AnimData
 	public List<AnimTrack> Tracks = [];
 	/// <summary>Named events at a fraction of the animation's length.</summary>
 	public List<(string Name, float Time)> Notifies = [];
+	/// <summary>How the animation carries whoever plays it: where it has moved to and turned to since its start, or null for one that stays put.</summary>
+	public AnimTrack Motion;
+
+	/// <summary>How far the animation has carried its player at a frame, and turned it, in degrees.</summary>
+	public (Vector3 Move, float Yaw) MotionAt( float frame )
+	{
+		if ( Motion is null ) return default;
+		Span<float> t = stackalloc float[3];
+		Span<float> q = stackalloc float[4];
+		var move = Translation( Motion, frame, t ) ? new Vector3( t[0], t[1], t[2] ) : default;
+		float yaw = Rotation( Motion, frame, q ) ? (2 * MathF.Atan2( q[2], q[3] )).RadianToDegree() : 0;
+		return (move, yaw > 180 ? yaw - 360 : yaw < -180 ? yaw + 360 : yaw);
+	}
+
+	/// <summary>Seconds it lasts at its own rate.</summary>
+	public float Length => FrameCount <= 0 ? 0 : FrameCount / (FrameRate > 0 ? FrameRate : 30);
 
 	/// <summary>A track's rotation at a frame as x, y, z, w; false if the track has none.</summary>
 	public static bool Rotation( AnimTrack track, float frame, Span<float> result )

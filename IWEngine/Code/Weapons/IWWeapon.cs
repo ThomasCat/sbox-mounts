@@ -190,6 +190,9 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		if ( _burstLeft == 0 ) SetNextPrimaryFire( BurstCooldown );
 	}
 
+	/// <summary>Bullets go by the shape of a body, not the box it walks about in.</summary>
+	protected override SceneTrace BulletTrace( Ray ray, float distance, float radius ) => base.BulletTrace( ray, distance, radius ).WithoutTags( "trigger", "playerclip", "playercontroller" );
+
 	// the line the next bullet is fired along, while a shot is worked one bullet at a time
 	Ray? _bulletRay;
 	public override Ray AimRay => _bulletRay ?? base.AimRay;
@@ -226,6 +229,61 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		OpenSpreadForShot( info.Data );
 		ShootEffects( volley );
 	}
+
+	/// <summary>Whether the gun has a silencer, and is heard by hardly anyone.</summary>
+	bool Quiet => WeaponName?.Contains( "silencer" ) == true || WeaponName?.Contains( "_sd" ) == true;
+
+	/// <summary>Where the gun's barrel ends and the way it points, as it is held by someone seen from outside.</summary>
+	internal bool TryGetMuzzle( out Transform muzzle )
+	{
+		muzzle = default;
+		return WorldModel.IsValid() && WorldModel.GetComponent<SkinnedModelRenderer>() is { } renderer && renderer.TryGetBoneTransform( "tag_flash", out muzzle );
+	}
+
+	bool _clipHidden;
+
+	/// <summary>Takes the magazine off the gun as others see it, while it is in the hand of who holds it.</summary>
+	internal void HideClip( bool hide )
+	{
+		if ( hide == _clipHidden || !WorldModel.IsValid() || WorldModel.GetComponent<SkinnedModelRenderer>() is not { SceneModel: { } model } renderer ) return;
+		_clipHidden = hide;
+		if ( renderer.Model.Bones.GetBone( "tag_clip" ) is not { } bone ) return;
+		if ( hide ) model.SetBoneOverride( bone.Index, bone.LocalTransform.WithScale( 0.001f ) );
+		else model.ClearBoneOverrides();
+	}
+
+	/// <summary>
+	/// A shot by one of the game's soldiers, who does not fire along where he looks but at a spot picked for him to hit or
+	/// to miss by. His bullets do players the damage the weapon has for that. False when the magazine is empty.
+	/// </summary>
+	internal bool FireFrom( Ray ray, float playerShare )
+	{
+		if ( Info is not { } info || Clip1 <= 0 ) return false;
+		Clip1--;
+		var config = Ballistics;
+		var volley = new ShotEffect[config.Pellets];
+		try
+		{
+			for ( int i = 0; i < volley.Length; i++ )
+			{
+				// the pellets of a shotgun spread; a single bullet goes where it is meant to
+				var line = volley.Length > 1 ? ray with { Forward = Stray( ray.Forward, config.SpreadBase.x / 2 ) } : ray;
+				var look = BulletTrace( line, config.Range, config.Radius ).Run();
+				bool player = look.GameObject?.Root.GetComponent<PlayerController>() is not null;
+				float damage = player ? (info.Data.PlayerDamage > 0 ? info.Data.PlayerDamage : info.Data.Damage) * playerShare : BulletDamage( info.Data, look );
+				_bulletRay = line;
+				var tr = ShootBullets( 1, Vector2.Zero, config.Range, config.Radius, damage, config.Force )[0];
+				volley[i] = new ShotEffect( tr.EndPosition, tr.Hit, tr.Normal, tr.GameObject, tr.Surface, NoEvents: i > 0 );
+			}
+		}
+		finally { _bulletRay = null; }
+		TimeSinceShoot = 0;
+		ShootEffects( volley );
+		return true;
+	}
+
+	/// <summary>Fills the magazine, for someone who never runs out.</summary>
+	internal void Refill() => Clip1 = ClipMaxSize;
 
 	/// <summary>One bullet's damage, as the game works it out for a hit at this distance on this part of the body.</summary>
 	static float BulletDamage( WeaponData w, in SceneTraceResult tr )
@@ -494,9 +552,12 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	protected override void OnShootEffects( ShotEffect shot )
 	{
 		base.OnShootEffects( shot );
-		if ( !shot.NoEvents ) PlayRole( IsProxy ? "fire_world" : "fire" );
-		if ( !shot.NoEvents && IsProxy ) WorldFireEffects();
-		if ( !IsProxy && IsHeld )
+		// a computer's soldier is seen and heard from outside on every machine, the host's own as well
+		bool outside = IsProxy || IsHeld && Holder is not PlayerController;
+		if ( !shot.NoEvents ) PlayRole( outside ? "fire_world" : "fire" );
+		if ( !shot.NoEvents && outside ) WorldFireEffects();
+		if ( Networking.IsHost ) Scene.GetSystem<IWBattle>()?.HearBullet( Holder?.GameObject, WorldPosition, shot.HitPosition, !shot.NoEvents, Quiet );
+		if ( !outside && IsHeld )
 		{
 			Kick();
 			if ( Info is { } info ) _motion.Kick( info.Data, Aim );

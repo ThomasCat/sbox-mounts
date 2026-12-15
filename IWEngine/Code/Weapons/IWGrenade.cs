@@ -377,7 +377,9 @@ public sealed class IWGrenade : Component, Component.IDamageable
 		origin += normal;
 
 		ShowBlast( origin, normal, WorldRotation.Forward, surface );
+		FlashSoldiers( thrown, origin );
 		Hurt( thrown, origin );
+		Scene.GetSystem<IWBattle>()?.HearBlast( _blownBy.IsValid() ? _blownBy : Thrower, origin );
 		GameObject.Destroy();
 	}
 
@@ -403,6 +405,22 @@ public sealed class IWGrenade : Component, Component.IDamageable
 			else IWShake.Add( Scene, origin, 0.3f, 0.5f, 400 );
 		}
 		Daze( thrown, origin, ahead );
+	}
+
+	/// <summary>A flashbang blinds the game's soldiers as it does players: the nearer, and the more they face it, the longer.</summary>
+	void FlashSoldiers( ThrowData thrown, Vector3 origin )
+	{
+		if ( thrown.Blast != BlastKind.Flashbang ) return;
+		foreach ( var soldier in Scene.GetSystem<IWBattle>()?.Soldiers.ToList() ?? [] )
+		{
+			if ( !soldier.IsValid() || soldier.GameObject == Thrower ) continue;
+			var eye = soldier.Eye;
+			float distance = eye.Distance( origin );
+			if ( distance > thrown.Radius || !Sees( origin, eye, soldier.GameObject ) ) continue;
+			float near = 1 - Math.Clamp( (distance - thrown.RadiusMin) / MathF.Max( thrown.Radius - thrown.RadiusMin, 1 ), 0, 1 );
+			float facing = 0.5f * (1 + soldier.WorldRotation.Forward.Dot( (origin - eye).Normal ));
+			soldier.Flash( 4.5f * near * MathX.Lerp( 0.5f, 1, facing ) );
+		}
 	}
 
 	PlayerController LocalPlayer => Scene.GetAllComponents<PlayerController>().FirstOrDefault( p => !p.IsProxy );
@@ -480,6 +498,10 @@ public sealed class IWGrenade : Component, Component.IDamageable
 	}
 
 	/// <summary>The game's G_RadiusDamage, with the engine's own push for what is loose.</summary>
+	const float RagdollSpeed = 320;
+
+	static bool Ragdolled( GameObject go ) => go.GetComponentInParent<ModelPhysics>() is { Enabled: true };
+
 	void Hurt( ThrowData thrown, Vector3 origin )
 	{
 		if ( thrown.Radius <= 0 || thrown.InnerDamage <= 0 || thrown.Blast is BlastKind.Flashbang or BlastKind.Smoke ) return;
@@ -514,14 +536,17 @@ public sealed class IWGrenade : Component, Component.IDamageable
 		{
 			if ( Person( body.GameObject ) is not null ) continue;
 			var (damage, at, push) = ShareOf( body.GameObject );
-			if ( damage > 0 ) body.ApplyImpulseAt( at, push );
+			if ( damage <= 0 ) continue;
+			// a dead body is many light pieces: it is thrown all together, and no faster than the game throws one
+			if ( Ragdolled( body.GameObject ) ) body.Velocity = (body.Velocity + push.Normal * RagdollSpeed * MathF.Min( damage / 100, 1 )).ClampLength( RagdollSpeed * 1.5f );
+			else body.ApplyImpulseAt( at, push );
 		}
 		foreach ( var victim in victims )
 		{
 			if ( victim is not Component { IsValid: true } part || part is IWPlayerClip ) continue;
 			var (damage, at, push) = ShareOf( part.GameObject );
 			if ( damage <= 0 ) continue;
-			var info = new DamageInfo { Damage = damage, Attacker = by, Weapon = GameObject, Origin = origin, Position = at, Impulse = push };
+			var info = new DamageInfo { Damage = damage, Attacker = by, Weapon = GameObject, Origin = origin, Position = at, Impulse = Ragdolled( part.GameObject ) ? default : push };
 			info.Tags.Add( "explosion" );
 			victim.OnDamage( info );
 		}
