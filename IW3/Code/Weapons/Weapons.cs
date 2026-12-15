@@ -28,7 +28,7 @@ public sealed partial class Cod4Mount
 	internal static readonly string[] ViewAnims =
 	[
 		"idle", "idle_empty", "fire", "fire_last", "rechamber", "reload", "reload_empty", "reload_start", "reload_end",
-		"raise", "raise_first", "drop", "sprint_in", "sprint_loop", "sprint_out", "melee",
+		"raise", "raise_first", "drop", "sprint_in", "sprint_loop", "sprint_out", "melee", "melee_charge", "quick_raise",
 		"ads_up", "ads_down", "ads_fire", "ads_fire_last", "ads_rechamber", "nvg_on", "nvg_off",
 	];
 

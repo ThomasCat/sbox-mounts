@@ -25,6 +25,8 @@ public sealed class WeaponData
 	public int ExplosionRadius, ExplosionDamage, ProjectileSpeed;
 	/// <summary>Times in seconds.</summary>
 	public float MeleeDelay, MeleeTime;
+	/// <summary>The same for a swing that lunges, and how long the gun takes to come back up after either.</summary>
+	public float MeleeChargeDelay, MeleeChargeTime, QuickRaiseTime;
 	/// <summary>
 	/// Putting on night vision goggles, in seconds: how long it takes, when the view has gone black, and when the goggles
 	/// come on. Then taking them off: how long it takes, when they go off, and when the view starts to come back.
@@ -96,9 +98,9 @@ public static partial class ZoneReader
 {
 	static readonly (string Name, uint Offset)[] WeaponAnims =
 	[
-		("idle", 0x54), ("idle_empty", 0x58), ("fire", 0x5C), ("fire_last", 0x64), ("rechamber", 0x68), ("melee", 0x6C),
+		("idle", 0x54), ("idle_empty", 0x58), ("fire", 0x5C), ("fire_last", 0x64), ("rechamber", 0x68), ("melee", 0x6C), ("melee_charge", 0x70),
 		("reload", 0x74), ("reload_empty", 0x78), ("reload_start", 0x7C), ("reload_end", 0x80), ("raise", 0x84),
-		("raise_first", 0x88), ("drop", 0x8C), ("sprint_in", 0xA8), ("sprint_loop", 0xAC), ("sprint_out", 0xB0),
+		("raise_first", 0x88), ("drop", 0x8C), ("quick_raise", 0x98), ("sprint_in", 0xA8), ("sprint_loop", 0xAC), ("sprint_out", 0xB0),
 		("ads_fire", 0xC0), ("ads_fire_last", 0xC4), ("ads_rechamber", 0xC8), ("ads_up", 0xCC), ("ads_down", 0xD0), ("nvg_on", 0xB8), ("nvg_off", 0xBC),
 	];
 
@@ -152,6 +154,9 @@ public static partial class ZoneReader
 			LocationDamage = Enumerable.Range( 0, 19 ).Select( i => zone.F32( weapon + 0x81C + (uint)i * 4 ) ).ToArray(),
 			MeleeDelay = Seconds( 0x360 ),
 			MeleeTime = Seconds( 0x380 ),
+			MeleeChargeDelay = Seconds( 0x364 ),
+			MeleeChargeTime = Seconds( 0x384 ),
+			QuickRaiseTime = Seconds( 0x3B8 ),
 			GogglesOnTime = Seconds( 0x3D4 ),
 			GogglesOnBlack = Seconds( 0x3D8 ),
 			GogglesOnPower = Seconds( 0x3DC ),

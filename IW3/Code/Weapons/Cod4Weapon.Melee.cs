@@ -3,7 +3,7 @@ using IW3.Formats;
 namespace IW3;
 
 /// <summary>What the hands do besides firing: a swing of the knife, and putting on and taking off night vision goggles.</summary>
-public sealed partial class Cod4Weapon
+public sealed partial class Cod4Weapon : IScenePhysicsEvents
 {
 	[ConVar( "cod4.key_melee", ConVarFlags.Saved, Help = "Key that swings the knife with a Call of Duty 4 weapon out" )]
 	public static string MeleeKey { get; set; } = "H";
@@ -36,38 +36,46 @@ public sealed partial class Cod4Weapon
 			_knifeLands = null;
 			Stab( player, info.Data );
 		}
-		if ( KeyPressed( MeleeKey ) ) Melee( info.Data );
+		if ( _knifeLands is not null ) TurnToTarget( player );
+		if ( KeyPressed( MeleeKey ) ) Melee( player, info );
 		else if ( KeyPressed( NightVisionKey ) ) ToggleGoggles( player, info );
 	}
 
 	protected override void OnHolstered()
 	{
 		_knifeLands = null;
+		_lungeSpeed = 0;
 		_handsFree = 0;
 		base.OnHolstered();
 	}
 
-	void TakeHands( string role, float time )
+	void TakeHands( string role, float time, string next = null, string sound = null )
 	{
 		// as with firing, a sprint under way does not carry on afterwards until run is pressed afresh
 		_sprintBroken = true;
 		_handsFree = time;
 		SetNextFire( time );
-		ViewModel?.GetComponent<Cod4WeaponView>()?.Play( role );
-		HandSound( role );
+		ViewModel?.GetComponent<Cod4WeaponView>()?.Play( role, next );
+		HandSound( sound ?? role );
 	}
 
 	/// <summary>
 	/// The game's knife: it can be swung whenever a shot could be fired, and during a reload, which it gives up, but not
-	/// while looking through a scope.
+	/// while looking through a scope. At someone just out of reach it lunges, with a swing of its own. Either way the gun
+	/// is then pulled out again, quicker than when it is first drawn.
 	/// </summary>
-	void Melee( WeaponData data )
+	void Melee( PlayerController player, WeaponInfo info )
 	{
+		var data = info.Data;
 		if ( Busy || NextPrimaryFire > 0 || _burstLeft > 0 || data.MeleeDamage <= 0 || data.MeleeTime <= 0 ) return;
 		if ( Aim > 0 && data.AimOverlayed ) return;
 		if ( IsReloading ) CancelReload();
-		_knifeLands = data.MeleeDelay;
-		TakeHands( "melee", data.MeleeTime );
+
+		bool charge = Lunge( player ) && data.MeleeChargeTime > 0 && info.Durations.ContainsKey( "melee_charge" );
+		_knifeLands = charge ? data.MeleeChargeDelay : data.MeleeDelay;
+		bool raise = data.KnifeModel is not null && data.QuickRaiseTime > 0;
+		TakeHands( charge ? "melee_charge" : "melee", (charge ? data.MeleeChargeTime : data.MeleeTime) + (raise ? data.QuickRaiseTime : 0),
+			raise ? "quick_raise" : null, "melee" );
 		PostWeaponEvent( WeaponEvents.Attack );
 	}
 
@@ -75,14 +83,25 @@ public sealed partial class Cod4Weapon
 	{
 		var tr = KnifeTrace( player.EyeTransform );
 		if ( !tr.Hit ) return;
+		// looked at first: whoever the knife kills is gone once it has
+		bool flesh = IsFlesh( tr );
 		// the game adds up to four at random
 		ShootBullet( tr, data.MeleeDamage + Game.Random.Int( 0, 4 ), Ballistics.Force, ["melee"], hitboxTags: false );
 
-		bool flesh = tr.GameObject.IsValid()
-			&& (tr.GameObject.GetComponentInParent<PlayerController>().IsValid() || tr.GameObject.GetComponentInParent<Sandbox.Npcs.BaseNpc>().IsValid());
 		KnifeHitSound( tr.EndPosition, flesh );
 		if ( flesh && ViewModel?.GetComponent<SkinnedModelRenderer>()?.GetBoneObject( "tag_knife_fx" ) is { } blade )
 			Cod4Fx.Play( Scene, "impacts/flesh_hit_knife", blade.WorldTransform, blade );
+	}
+
+	/// <summary>Whether a hit is on someone, or on a body left behind.</summary>
+	static bool IsFlesh( in SceneTraceResult tr )
+	{
+		if ( tr.GameObject.IsValid()
+			&& (tr.GameObject.GetComponentInParent<PlayerController>().IsValid() || tr.GameObject.GetComponentInParent<Sandbox.Npcs.BaseNpc>().IsValid()) ) return true;
+		var surface = tr.Surface;
+		for ( int i = 0; i < 4 && surface.IsValid(); i++, surface = surface.GetBaseSurface() )
+			if ( surface.ResourceName?.Contains( "flesh", StringComparison.OrdinalIgnoreCase ) == true ) return true;
+		return false;
 	}
 
 	/// <summary>

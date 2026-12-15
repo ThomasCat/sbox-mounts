@@ -67,7 +67,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 			if ( role is "ads_up" or "ads_down" || Host.WeaponAnim( weapon, role ) is not { } anim ) continue;
 			// the knife and the goggles are only in the hands while they are used
 			var away = new HashSet<string>( hidden, StringComparer.OrdinalIgnoreCase );
-			if ( role != "melee" ) away.UnionWith( knife );
+			if ( role is not ("melee" or "melee_charge") ) away.UnionWith( knife );
 			// once over the eyes the goggles are looked through, behind a view gone black, and are not seen again until it is back
 			Bake( builder, role, anim, bones, null, ( bone, time ) => away.Contains( bone ) || goggles.Contains( bone ) && role switch
 			{
