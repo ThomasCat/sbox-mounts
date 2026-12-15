@@ -77,6 +77,10 @@ float3 g_vSunDirection < Default3( 0, 0, 1 ); >;
 float3 g_vSunColor < Default3( 0, 0, 0 ); >;
 float4 g_vEnvMapParms < Default4( 0, 0, 1, 0 ); >;
 
+// whether it mirrors its surroundings, by g_vEnvMapParms: how much seen straight on and edge on, and the power the angle
+// is raised to between them
+float g_flMirror < Default( 0 ); >;
+
 float g_flHasNormal < Default( 0 ); >;
 float g_flHasSpecular < Default( 0 ); >;
 float g_flBlendMode < Default( 0 ); >;
@@ -117,6 +121,39 @@ float2 WaterSlope( float2 position, float time )
 		angle = sin( ( n + 1 ) * 2.4 ) * 1.2;
 	}
 	return slope;
+}
+
+/// <summary>A surface's linear colour with what it mirrors, stored, added to it.</summary>
+float3 Mirroring( float3 color, float3 mirrored, float opacity )
+{
+	#if S_TRANSLUCENT
+		return color + ToLinear( mirrored ) / max( opacity, 0.02 );
+	#else
+		return ToLinear( ToStored( max( color, 0 ) ) + mirrored );
+	#endif
+}
+
+/// <summary>
+/// The surroundings as the game's probes show them, stored: looked up the way a mirror sends the line of sight, at one of
+/// the probe's blurred levels. Whatever probes the scene has are used, the nearest first, as the engine's own lighting does.
+/// </summary>
+float3 Surroundings( float3 world, float4 screen, float3 R, float level )
+{
+	float3 found = float3( 0, 0, 0 );
+	float covered = 0;
+	ClusterRange range = Cluster::Query( ClusterItemType_EnvMap, screen );
+	if ( range.Count == 0 ) return found;
+	ClusterForEach( range )
+	{
+		const uint index = range.Item;
+		const EnvMapBlend blend = EnvMapBlend::At( index, mul( float4( world, 1 ), EnvMapWorldToLocal( index ) ).xyz );
+		if ( !blend.Reaches() ) continue;
+		float3 way = normalize( mul( float4( R, 0 ), EnvMapWorldToLocal( index ) ).xyz );
+		found = lerp( found, SampleEnvironmentMapLevel( way, level / 7, index, ClusterEnvMapTexture( index ) ), 1 - covered );
+		if ( blend.Cover( covered ) ) break;
+	}
+	// another level's sky may be brighter than any picture of the game's
+	return ToStored( saturate( found ) );
 }
 
 [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
@@ -260,7 +297,20 @@ float2 WaterSlope( float2 position, float time )
 	m.TextureCoords = uv;
 
 	float4 shaded = ShadingModelStandard::Shade( i, m );
-	if ( g_bFogEnabled && !g_bVolumetricFogEnabled && Fog::GetWeight() > 0 && !DrawingDepth() && !ToolsVis::WantsToolsVis() && !g_bWireframeMode )
+	bool drawing = !DrawingDepth() && !ToolsVis::WantsToolsVis() && !g_bWireframeMode;
+
+	// What the game's models mirror, on top of their light and in stored colour as all its sums are (lp_sun_r0c0s0). Its
+	// see-through ones mirror whole, however faint the glass, so there the blend over what is behind is undone first.
+	float3 mirrored = float3( 0, 0, 0 );
+	if ( g_flMirror > 0.5 && g_flUnlit < 0.5 && g_flBlendMode < 0.5 && drawing )
+	{
+		float3 V = normalize( i.vPositionWithOffsetWs.xyz );
+		float VdotN = dot( V, m.Normal );
+		float fresnel = lerp( g_vEnvMapParms.x, g_vEnvMapParms.y, pow( abs( 1 - abs( VdotN ) ), g_vEnvMapParms.z ) );
+		mirrored = fresnel * specularStored.rgb * Surroundings( i.vPositionWithOffsetWs.xyz + g_vCameraPositionWs, i.vPositionSs, V - 2 * VdotN * m.Normal, max( 6 - 8 * specularStored.a, 0 ) );
+	}
+	bool mixed = false;
+	if ( g_bFogEnabled && !g_bVolumetricFogEnabled && Fog::GetWeight() > 0 && drawing )
 	{
 		// the engine has mixed its fog into linear colour, where a pale fog hides far more: it is taken back out and mixed
 		// as the game does
@@ -268,8 +318,13 @@ float2 WaterSlope( float2 position, float time )
 		float4 fog = Fog::Calculate( world );
 		float hidden = fog.a * Fog::GetWeight();
 		if ( hidden > 0.0001 && hidden < 0.995 )
-			shaded.rgb = Fogged( world, i.vPositionSs.xy, max( ( shaded.rgb - fog.rgb * hidden ) / ( 1 - hidden ), 0 ) );
+		{
+			shaded.rgb = Fogged( world, i.vPositionSs.xy, Mirroring( max( ( shaded.rgb - fog.rgb * hidden ) / ( 1 - hidden ), 0 ), mirrored, m.Opacity ) );
+			mixed = true;
+		}
 	}
+	if ( !mixed && any( mirrored > 0 ) )
+		shaded.rgb = lerp( shaded.rgb, Mirroring( shaded.rgb, mirrored, m.Opacity ), saturate( Fog::Transmittance( i.vPositionWithOffsetWs.xyz + g_vCameraPositionWs, i.vPositionSs.xy ) ) );
 	return shaded;
 }
 

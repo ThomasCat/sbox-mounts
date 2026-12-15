@@ -599,7 +599,7 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 	internal Cod4Weapon Weapon;
 
 	string _role, _next;
-	float _time, _duration, _rate = 1;
+	float _time, _duration;
 	bool _loop, _applied;
 	List<(float Time, string Alias)> _notes;
 	int _note;
@@ -618,18 +618,6 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 		if ( info is null || !info.Durations.TryGetValue( role, out _duration ) ) return false;
 		_role = role;
 		_next = next;
-		// the game fits these to the time the weapon gives them
-		var data = info.Data;
-		float time = role switch
-		{
-			"melee" => data.MeleeTime,
-			"melee_charge" => data.MeleeChargeTime,
-			"quick_raise" => data.QuickRaiseTime,
-			"quick_drop" => data.QuickDropTime,
-			"hold_fire" => data.Thrown?.HoldTime ?? 0,
-			_ => 0,
-		};
-		_rate = time > 0 ? _duration / time : 1;
 		_time = 0;
 		_loop = role is "idle" or "idle_empty" or "sprint_loop";
 		_notes = info.Notes.GetValueOrDefault( role );
@@ -716,7 +704,7 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 		}
 		else if ( !Weapon.Sprinting && sprinting && !Play( "sprint_out" ) ) Idle();
 
-		_time += Time.Delta * _rate;
+		_time += Time.Delta;
 		while ( _notes is not null && _note < _notes.Count && _notes[_note].Time <= _time )
 			Weapon.PlayAlias( _notes[_note++].Alias );
 

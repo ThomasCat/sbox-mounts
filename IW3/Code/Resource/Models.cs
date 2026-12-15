@@ -120,6 +120,11 @@ public sealed partial class Cod4Mount
 		{
 			material.Set( "g_tSpecular", specular );
 			material.Set( "g_flHasSpecular", 1f );
+			if ( !data.Unlit && data.EnvMapParms is { Length: >= 4 } env )
+			{
+				material.Set( "g_vEnvMapParms", new Vector4( env[0], env[1], env[2], env[3] ) );
+				material.Set( "g_flMirror", 1f );
+			}
 		}
 		return material;
 	}
@@ -138,7 +143,7 @@ static class ModelBuild
 
 		var builder = Model.Builder.WithName( name );
 		bool skinned = data.Bones.Count > 1;
-		if ( skinned ) AddBones( builder, data.Bones );
+		if ( skinned ) AddBones( builder, data.Bones, data.Lods.SelectMany( l => l.Surfaces ) );
 
 		// a detail level takes over where the one before it ends
 		for ( int i = 0; i < data.Lods.Count; i++ )
@@ -154,10 +159,39 @@ static class ModelBuild
 	public static Rotation ToRotation( float[] q ) => new( q[0], q[1], q[2], q[3] );
 	public static Vector3 ToVector( float[] v, int at = 0 ) => new( v[at], v[at + 1], v[at + 2] );
 
-	public static void AddBones( ModelBuilder builder, List<BoneData> bones )
+	static void AddBones( ModelBuilder builder, List<BoneData> bones, IEnumerable<SurfaceData> surfaces )
 	{
-		foreach ( var bone in bones )
-			builder.AddBone( bone.Name, ToVector( bone.Position ), ToRotation( bone.Rotation ), bone.Parent >= 0 ? bones[bone.Parent].Name : null );
+		var binds = bones.Select( b => new Transform( ToVector( b.Position ), ToRotation( b.Rotation ) ) ).ToList();
+		var boxes = BoneBoxes( binds, surfaces );
+		for ( int i = 0; i < bones.Count; i++ )
+			builder.AddBone( bones[i].Name, binds[i].Position, binds[i].Rotation, boxes[i], bones[i].Parent >= 0 ? bones[bones[i].Parent].Name : null );
+	}
+
+	/// <summary>
+	/// The box around all that each bone moves, in the bone's own space. The engine draws a model with bones only while
+	/// one of these boxes is in view, and left to itself it takes each as a point: a tank stood on, with the middle of it
+	/// out of sight underfoot, was not drawn at all.
+	/// </summary>
+	public static BBox[] BoneBoxes( IReadOnlyList<Transform> binds, IEnumerable<SurfaceData> surfaces )
+	{
+		var boxes = new BBox?[binds.Count];
+		foreach ( var s in surfaces )
+		{
+			for ( int v = 0; v < s.VertexCount; v++ )
+			{
+				var position = ToVector( s.Positions, v * 3 );
+				for ( int k = 0; k < 4; k++ )
+				{
+					// a vertex that does not say is moved by one bone alone
+					if ( s.BoneWeights is null ? k > 0 : s.BoneWeights[v * 4 + k] == 0 ) continue;
+					int bone = s.BoneIndices is null ? 0 : s.BoneIndices[v * 4 + k];
+					if ( bone >= boxes.Length ) continue;
+					var local = binds[bone].PointToLocal( position );
+					boxes[bone] = boxes[bone]?.AddPoint( local ) ?? new BBox( local, local );
+				}
+			}
+		}
+		return boxes.Select( b => b ?? default ).ToArray();
 	}
 
 	/// <summary>

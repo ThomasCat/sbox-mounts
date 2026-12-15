@@ -10,15 +10,22 @@ namespace IW3;
 sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 {
 	const string AttachBone = "tag_weapon", KnifeBone = "tag_knife_attach", GogglesBone = "tag_gasmask";
+	/// <summary>An animation that moves a part further than this is broken.</summary>
+	const float FarthestMove = 10000;
 
 	sealed class Bone
 	{
 		public string Name;
 		public int Parent = -1;
-		/// <summary>Bind pose in the model, and relative to the parent.</summary>
-		public Transform World, Local;
+		/// <summary>Bind pose in the model.</summary>
+		public Transform World;
 		/// <summary>The position animations add to. The hands store none: their animations hold whole positions.</summary>
 		public Vector3 Stored;
+		/// <summary>
+		/// Where the bone is when an animation leaves it out: as stored, which for the hands is at its parent. Their bind pose
+		/// will not do, as it has them at the height of a standing player's eyes, where the game puts them at the eye itself.
+		/// </summary>
+		public Transform Rest;
 	}
 
 	protected override object Load()
@@ -33,7 +40,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 
 		var bones = new List<Bone>();
 		foreach ( var b in hands.Bones )
-			bones.Add( new Bone { Name = b.Name, Parent = b.Parent, World = Bind( b ), Stored = ModelBuild.ToVector( b.LocalPosition ) } );
+			bones.Add( new Bone { Name = b.Name, Parent = b.Parent, World = Bind( b ), Stored = ModelBuild.ToVector( b.LocalPosition ), Rest = Stored( b ) } );
 
 		// the gun's bones follow, placed where the hands hold it, then those of the knife and the goggles where they are held
 		var surfaces = new List<SurfaceData>( hands.Surfaces );
@@ -50,7 +57,6 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 		}
 
 		if ( bones.Count > 255 ) return null;
-		foreach ( var bone in bones ) bone.Local = bone.Parent >= 0 ? bones[bone.Parent].World.ToLocal( bone.World ) : bone.World;
 
 		// a grenade is gone from the hand once it has been thrown
 		float left = weapon is { Thrown: { } thrown, Inventory: WeaponInventory.Offhand } ? thrown.Delay : float.MaxValue;
@@ -59,8 +65,9 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 		foreach ( var surface in hands.Surfaces ) surface.BoneIndices ??= new byte[surface.VertexCount * 4];
 
 		var builder = Model.Builder.WithName( Path );
-		foreach ( var bone in bones )
-			builder.AddBone( bone.Name, bone.World.Position, bone.World.Rotation, bone.Parent >= 0 ? bones[bone.Parent].Name : null );
+		var boxes = ModelBuild.BoneBoxes( bones.Select( b => b.World ).ToList(), surfaces );
+		for ( int i = 0; i < bones.Count; i++ )
+			builder.AddBone( bones[i].Name, bones[i].World.Position, bones[i].World.Rotation, boxes[i], bones[i].Parent >= 0 ? bones[bones[i].Parent].Name : null );
 		if ( ModelBuild.AddMeshes( Host, builder, surfaces, -1, true ) == 0 ) return null;
 
 		var hidden = new HashSet<string>( weapon.HideTags, StringComparer.OrdinalIgnoreCase );
@@ -73,7 +80,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 			var away = new HashSet<string>( hidden, StringComparer.OrdinalIgnoreCase );
 			if ( role is not ("melee" or "melee_charge") ) away.UnionWith( knife );
 			// once over the eyes the goggles are looked through, behind a view gone black, and are not seen again until it is back
-			Bake( builder, role, anim, bones, null, ( bone, time ) => away.Contains( bone ) || role == "fire" && time >= left && held.Contains( bone ) || goggles.Contains( bone ) && role switch
+			Bake( builder, role, Cod4Mount.AnimDuration( weapon, role, anim ), anim, bones, null, ( bone, time ) => away.Contains( bone ) || role == "fire" && time >= left && held.Contains( bone ) || goggles.Contains( bone ) && role switch
 			{
 				"nvg_on" => time > weapon.GogglesOnBlack,
 				"nvg_off" => time < weapon.GogglesOffBlack,
@@ -84,6 +91,8 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 	}
 
 	static Transform Bind( BoneData bone ) => new( ModelBuild.ToVector( bone.Position ), ModelBuild.ToRotation( bone.Rotation ) );
+
+	static Transform Stored( BoneData bone ) => new( ModelBuild.ToVector( bone.LocalPosition ), ModelBuild.ToRotation( bone.LocalRotation ) );
 
 	/// <summary>
 	/// Hangs something held from a bone of the hands: adds its bones to theirs, and gives its surfaces as they are there.
@@ -98,7 +107,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 			int known = bones.FindIndex( x => x.Name == b.Name );
 			if ( known >= 0 ) { map[i] = known; continue; }
 			map[i] = bones.Count;
-			bones.Add( new Bone { Name = b.Name, Parent = b.Parent >= 0 ? map[b.Parent] : attach, World = hold.ToWorld( Bind( b ) ), Stored = ModelBuild.ToVector( b.LocalPosition ) } );
+			bones.Add( new Bone { Name = b.Name, Parent = b.Parent >= 0 ? map[b.Parent] : attach, World = hold.ToWorld( Bind( b ) ), Stored = ModelBuild.ToVector( b.LocalPosition ), Rest = Stored( b ) } );
 		}
 		return part.Surfaces.Select( s => Moved( s, hold, map ) ).ToList();
 	}
@@ -131,7 +140,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 
 	/// <summary>
 	/// An animation's pose at a frame. A bone it has takes its rotation, or none, and its translation added to the
-	/// bone's stored position; a bone it lacks takes the pose underneath, or failing that its bind pose.
+	/// bone's stored position; a bone it lacks takes the pose underneath, or failing that where it rests.
 	/// </summary>
 	static List<Transform> Pose( AnimData anim, int frame, List<Bone> bones, List<Transform> under )
 	{
@@ -144,12 +153,12 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 		for ( int i = 0; i < bones.Count; i++ )
 		{
 			var bone = bones[i];
-			var local = under is null ? bone.Local : under[i];
+			var local = under is null ? bone.Rest : under[i];
 			if ( tracks.TryGetValue( bone.Name, out var track ) )
 			{
 				var rotation = AnimData.Rotation( track, frame, q ) ? new Rotation( q[0], q[1], q[2], q[3] ) : Rotation.Identity;
 				var position = bone.Stored;
-				if ( AnimData.Translation( track, frame, t ) ) position += new Vector3( t[0], t[1], t[2] );
+				if ( AnimData.Translation( track, frame, t ) && new Vector3( t[0], t[1], t[2] ) is { Length: < FarthestMove } moved ) position += moved;
 				local = new Transform( position, rotation );
 			}
 			pose.Add( local );
@@ -157,10 +166,10 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 		return pose;
 	}
 
-	/// <summary>Samples an animation at each of its frames. What is hidden at a time, in seconds, is shrunk away.</summary>
-	static void Bake( ModelBuilder builder, string role, AnimData anim, List<Bone> bones, List<Transform> under, Func<string, float, bool> hidden )
+	/// <summary>Samples an animation at each of its frames, at the rate that makes it last as long as it should. What is hidden at a time, in seconds, is shrunk away.</summary>
+	static void Bake( ModelBuilder builder, string role, float duration, AnimData anim, List<Bone> bones, List<Transform> under, Func<string, float, bool> hidden )
 	{
-		float rate = anim.FrameRate > 0 ? anim.FrameRate : 30;
+		float rate = Math.Max( 1, anim.FrameCount ) / duration;
 		var animation = builder.AddAnimation( role, rate )
 			.WithLooping( role is "idle" or "idle_empty" or "sprint_loop" );
 

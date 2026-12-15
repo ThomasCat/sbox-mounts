@@ -36,6 +36,9 @@ public sealed partial class Cod4Mount
 	static readonly string[] BarrelModels = ["com_barrel_benzin", "com_barrel_benzin_dirt", "com_barrel_benzin_rust", "com_barrel_benzin_snow", "com_barrel_russian_fuel_rust", "com_barrel_russian_fuel_dirt"];
 	static readonly string[] TvModels = ["com_tv1", "com_tv2", "com_tv1_testpattern", "com_tv2_testpattern"];
 
+	/// <summary>Whether a model is a whole television. One that is already broken has its screen set in it by the level, to be broken by itself.</summary>
+	internal static bool IsTelevision( string model ) => TvModels.Contains( model, StringComparer.OrdinalIgnoreCase );
+
 	internal static string PropPath( string name ) => $"entities/destructibles/{SafeName( name )}.prefab";
 
 	/// <summary>Takes note of what a zone holds that the destructibles need, while the zones are first gone through.</summary>

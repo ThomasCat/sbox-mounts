@@ -326,7 +326,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 		var models = new Dictionary<string, List<(CollisionKind Kind, int Surface, float[] Triangles)>>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var inst in world.StaticModels )
 		{
-			if ( IsBreakable( inst.Model ) ) continue;
+			if ( IsBreakable( inst.Model ) || Cod4Mount.IsTelevision( inst.Model ) ) continue;
 			if ( !models.TryGetValue( inst.Model, out var surfaces ) )
 			{
 				models[inst.Model] = surfaces = [];
@@ -552,7 +552,8 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 
 			var forward = new Vector3( inst.Axis[0], inst.Axis[1], inst.Axis[2] );
 			var up = new Vector3( inst.Axis[6], inst.Axis[7], inst.Axis[8] );
-			bool breaks = IsBreakable( inst.Model );
+			// the game's scenery never breaks, but a television that is scenery looks just like the ones that do
+			bool screen = Cod4Mount.IsTelevision( inst.Model ), breaks = screen || IsBreakable( inst.Model );
 			var go = new GameObject( breaks ? null : parent, true, inst.Model ) { IsStatic = !breaks };
 			go.WorldPosition = new Vector3( inst.Origin[0], inst.Origin[1], inst.Origin[2] );
 			go.WorldRotation = Rotation.LookAt( forward, up );
@@ -560,8 +561,9 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 			go.AddComponent<ModelRenderer>().Model = model;
 			if ( !breaks ) continue;
 			go.NetworkMode = NetworkMode.Object;
-			go.Tags.Add( "debris", Cod4MapCollision.ModelTag );
-			Cod4Props.Build( go, PropKind.Breakable, inst.Model, inst.Model, false, movable: false );
+			go.Tags.Add( Cod4MapCollision.ModelTag );
+			if ( !screen ) go.Tags.Add( "debris" );
+			Cod4Props.Build( go, screen ? PropKind.Television : PropKind.Breakable, inst.Model, inst.Model, false, movable: false );
 		}
 	}
 

@@ -51,20 +51,26 @@ static class TextureUtil
 		return table;
 	}
 
+	/// <summary>Stored display colours as the light they stand for, in halves, with nothing see-through.</summary>
+	public static byte[] ToLinearHalf( byte[] rgba )
+	{
+		var linear = new byte[rgba.Length * 2];
+		for ( int i = 0; i < rgba.Length; i++ )
+		{
+			ushort half = (i & 3) == 3 ? One : LinearHalf[rgba[i]];
+			linear[i * 2] = (byte)half;
+			linear[i * 2 + 1] = (byte)(half >> 8);
+		}
+		return linear;
+	}
+
 	public static Texture Create( IwiImage image )
 	{
 		if ( image.Faces == 6 )
 		{
 			// a sky: the sky shader reads its cube as linear light, so the stored display values are converted, and kept
 			// as halves so the dark end does not band
-			var faces = image.ToRgba();
-			var linear = new byte[faces.Length * 2];
-			for ( int i = 0; i < faces.Length; i++ )
-			{
-				ushort half = (i & 3) == 3 ? One : LinearHalf[faces[i]];
-				linear[i * 2] = (byte)half;
-				linear[i * 2 + 1] = (byte)(half >> 8);
-			}
+			var linear = ToLinearHalf( image.ToRgba() );
 			return Texture.CreateCube( image.Width, image.Height, ImageFormat.RGBA16161616F ).WithData( linear, linear.Length ).Finish();
 		}
 
@@ -128,7 +134,8 @@ sealed class ProbeTextureLoader( string zoneName, string worldName, int index ) 
 
 	/// <summary>
 	/// A probe of the game's as a cube. Its colour is stored, and its alpha says how bright that colour really is; the
-	/// game's shaders multiply the two, which is done here unless the alpha is to be kept for a shader that does it.
+	/// game's shaders multiply the two, which is done here unless the alpha is to be kept for a shader that does it. The
+	/// engine reads a probe as true brightness, so one made for it is brought to that too.
 	/// </summary>
 	internal static Texture GameProbe( Zone zone, uint imageAddress, string name, bool keepAlpha )
 	{
@@ -167,8 +174,9 @@ sealed class ProbeTextureLoader( string zoneName, string worldName, int index ) 
 			data[i + 2] = (byte)(blue * a / 255);
 			if ( !keepAlpha ) data[i + 3] = 255;
 		}
+		if ( !keepAlpha ) data = TextureUtil.ToLinearHalf( data );
 
-		var builder = Texture.CreateCube( image.Width, image.Width ).WithName( name ).WithFormat( ImageFormat.RGBA8888 ).WithStaticUsage();
+		var builder = Texture.CreateCube( image.Width, image.Width ).WithName( name ).WithFormat( keepAlpha ? ImageFormat.RGBA8888 : ImageFormat.RGBA16161616F ).WithStaticUsage();
 		if ( levels > 1 ) builder = builder.WithMips( levels );
 		return builder.WithData( data, data.Length ).Finish();
 	}

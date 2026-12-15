@@ -132,6 +132,8 @@ public sealed class WeaponData
 	public bool BoltAction, SegmentedReload;
 	/// <summary>Animation names by role: idle, fire, reload, raise...</summary>
 	public Dictionary<string, string> Anims = [];
+	/// <summary>How long the weapon makes an animation of a role last, in seconds, whatever its own length.</summary>
+	public Dictionary<string, float> AnimTimes = [];
 	/// <summary>Sound alias names by role: fire, reload, raise...</summary>
 	public Dictionary<string, string> Sounds = [];
 	/// <summary>Sound aliases played by animation events of the given names.</summary>
@@ -141,6 +143,14 @@ public sealed class WeaponData
 
 public static partial class ZoneReader
 {
+	/// <summary>The animations the game fits to a time of the weapon's, and where that is (its g_animRateOffsets).</summary>
+	static readonly (string Name, uint Offset)[] WeaponAnimTimes =
+	[
+		("hold_fire", 0x378), ("melee", 0x380), ("melee_charge", 0x384), ("reload", 0x388), ("reload_empty", 0x390), ("reload_start", 0x398),
+		("reload_end", 0x3A0), ("raise", 0x3A8), ("raise_first", 0x3BC), ("drop", 0x3A4), ("quick_raise", 0x3B8), ("quick_drop", 0x3B4),
+		("sprint_in", 0x3C8), ("sprint_loop", 0x3CC), ("sprint_out", 0x3D0), ("nvg_on", 0x3D4), ("nvg_off", 0x3E0),
+	];
+
 	static readonly (string Name, uint Offset)[] WeaponAnims =
 	[
 		("idle", 0x54), ("idle_empty", 0x58), ("fire", 0x5C), ("fire_last", 0x64), ("rechamber", 0x68), ("melee", 0x6C), ("melee_charge", 0x70),
@@ -297,6 +307,8 @@ public static partial class ZoneReader
 			var anim = Text( offset );
 			if ( !string.IsNullOrEmpty( anim ) ) data.Anims[name] = anim;
 		}
+		foreach ( var (name, offset) in WeaponAnimTimes )
+			if ( Seconds( offset ) is > 0 and var time ) data.AnimTimes[name] = time;
 
 		// a sound is a pointer to the pointer to its alias name
 		string SoundAt( uint at )

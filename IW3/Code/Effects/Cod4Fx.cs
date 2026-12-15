@@ -310,7 +310,9 @@ public sealed class Cod4Fx : Component
 
 	void Spawn( Instance instance, FxElemData elem, float born, float now, Vector3 camera )
 	{
-		if ( elem.Type is FxElemType.Sound or FxElemType.Decal or FxElemType.Trail or FxElemType.SpotLight ) return;
+		if ( elem.Type is FxElemType.Decal or FxElemType.Trail or FxElemType.SpotLight ) return;
+		// a sound is played once, and one long over is not worth starting
+		if ( elem.Type == FxElemType.Sound && (elem.Looping || born < now - 0.5f) ) return;
 		var frame = instance.CurrentFrame;
 
 		// elements only spawn while the camera is within their range of the effect
@@ -624,7 +626,8 @@ public sealed class Cod4Fx : Component
 		if ( mount is null ) return;
 		var visual = p.Visual >= 0 ? elem.Visuals[p.Visual] : null;
 
-		if ( elem.Type == FxElemType.Runner && visual is not null && mount.GetEffect( visual ) is { } child )
+		if ( elem.Type == FxElemType.Sound ) mount.PlaySound( visual, p.Position );
+		else if ( elem.Type == FxElemType.Runner && visual is not null && mount.GetEffect( visual ) is { } child )
 		{
 			// The game starts a runner's effect once, where the element spawns, turned as the effect that ran it is (and
 			// rolled at random about its forward axis when the element asks). The element's own angles and motion are not
@@ -762,8 +765,17 @@ public sealed class Cod4Fx : Component
 		public int Sort;
 		public Texture Texture;
 		public int Blend;
+		/// <summary>Whether it blends over enough of the view to lie in a cloud with others.</summary>
+		public bool Cloud;
 		public Vertex A, B, C, D;
 	}
+
+	// How many sprites of a cloud are blended against one copy of the frame, and the most copies taken. Each sprite's share
+	// is worked out against the copy, so the deeper a cloud lies over it the further out the shares are: with one copy for
+	// all, what is behind a smoke grenade's many puffs still shows through where the game hides it.
+	const int CloudStep = 32, MostCopies = 6;
+	/// <summary>Half a sprite's width over its distance, beyond which it counts towards a cloud: not rain, sparks or splinters.</summary>
+	const float CloudSize = 0.05f;
 
 	readonly List<Quad> _quads = new();
 	Vertex[] _vertices = new Vertex[1024];
@@ -840,6 +852,7 @@ public sealed class Cod4Fx : Component
 				Sort = elem.SortOrder,
 				Texture = texture,
 				Blend = blend,
+				Cloud = blend == 0 && look.Size.x > camera.Distance( pos ) * CloudSize,
 				A = Corner( pos - right + up, uv.x, uv.y ),
 				B = Corner( pos + right + up, uv.z, uv.y ),
 				C = Corner( pos + right - up, uv.z, uv.w ),
@@ -853,15 +866,22 @@ public sealed class Cod4Fx : Component
 
 		_attributes ??= new RenderAttributes();
 		// the frame as it is before the effects, which the shader blends against as the game blends in stored colour
-		bool grabbed = false;
-		try { grabbed = Graphics.GrabFrameTexture( "FxFrame", _attributes ) is not null; }
-		catch ( Exception ) { }
-		_attributes.Set( "FxFrameValid", grabbed );
+		GrabFrame();
+		int clouds = 0;
+		foreach ( var quad in _quads ) if ( quad.Cloud ) clouds++;
+		int step = Math.Max( CloudStep, clouds / MostCopies + 1 ), since = 0;
 		int start = 0;
 		while ( start < _quads.Count )
 		{
-			int end = start + 1;
-			while ( end < _quads.Count && _quads[end].Texture == _quads[start].Texture && _quads[end].Blend == _quads[start].Blend ) end++;
+			// the frame again, with what of the cloud is drawn so far in it
+			if ( since >= step )
+			{
+				GrabFrame();
+				since = 0;
+			}
+			int end = start;
+			while ( end < _quads.Count && since < step && _quads[end].Texture == _quads[start].Texture && _quads[end].Blend == _quads[start].Blend )
+				if ( _quads[end++].Cloud ) since++;
 			int count = (end - start) * 6;
 			if ( _vertices.Length < count ) _vertices = new Vertex[count * 2];
 			int v = 0;
@@ -876,6 +896,14 @@ public sealed class Cod4Fx : Component
 			Graphics.Draw( _vertices.AsSpan( 0, count ), count, _material, _attributes );
 			start = end;
 		}
+	}
+
+	void GrabFrame()
+	{
+		bool grabbed = false;
+		try { grabbed = Graphics.GrabFrameTexture( "FxFrame", _attributes ) is not null; }
+		catch ( Exception ) { }
+		_attributes.Set( "FxFrameValid", grabbed );
 	}
 
 	static Vector4 Atlas( Particle p, float now )

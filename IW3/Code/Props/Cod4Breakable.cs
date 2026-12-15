@@ -22,6 +22,12 @@ public sealed class Cod4Breakable : Component, Component.IDamageable, Component.
 	/// <summary>The damage a barrel takes before it blows up, and how far its blast reaches and how hard it hits.</summary>
 	const float BarrelHealth = 150, BarrelRadius = 250, BarrelDamage = 250;
 
+	/// <summary>
+	/// How fast a loose thing leaves a player who is all the way into it, past the speed they walk into it at, and how
+	/// quickly it gets up to that speed.
+	/// </summary>
+	const float ShoveSpeed = 200, ShoveAcceleration = 6000;
+
 	Cod4Mount _mount;
 	ModelRenderer _renderer;
 	Collider _collider;
@@ -45,6 +51,9 @@ public sealed class Cod4Breakable : Component, Component.IDamageable, Component.
 		_renderer = GetOrAddComponent<ModelRenderer>();
 		if ( Kind == PropKind.Breakable && BreakHealth <= 0 && _mount.GetBreakable( ModelName ) is { } data )
 			(BreakHealth, BreakFx) = (data.Health, data.DestroyFx);
+		// players walk through what is loose, and through a burst barrel, wherever it has been spawned
+		Cod4MapCollision.Ensure( Scene );
+		if ( Kind == PropKind.Breakable ) Tags.Add( Cod4MapCollision.ModelTag );
 		SetModel( Shown ?? ModelName );
 
 		if ( GetComponent<Rigidbody>() is { } body )
@@ -153,6 +162,56 @@ public sealed class Cod4Breakable : Component, Component.IDamageable, Component.
 	}
 
 	bool IsPlate => BreakHealth < float.MaxValue && ModelName?.StartsWith( "com_plate_round", StringComparison.OrdinalIgnoreCase ) == true;
+
+	protected override void OnFixedUpdate()
+	{
+		if ( Kind == PropKind.Breakable && !IsProxy && !Broken ) MakeWay();
+	}
+
+	// the players there are, looked up once a step for all the hundreds of things a level leaves about
+	static readonly List<PlayerController> _players = [];
+	static Scene _playersIn;
+	static float _playersAt;
+
+	/// <summary>
+	/// Shoves a loose thing out of the way of the players in it, the harder the further in they are. Physics does not do
+	/// it: a thing that stopped a player could be stood on, and one that slides or tips underfoot carries the player off and
+	/// turns the view with it. The game leaves its clutter where it lies, and players walk through it.
+	/// </summary>
+	void MakeWay()
+	{
+		if ( _playersIn != Scene || _playersAt != Time.Now )
+		{
+			(_playersIn, _playersAt) = (Scene, Time.Now);
+			_players.Clear();
+			_players.AddRange( Scene.GetAll<PlayerController>() );
+		}
+
+		foreach ( var player in _players )
+		{
+			if ( !player.IsValid() ) continue;
+			var feet = player.WorldPosition;
+			if ( feet.DistanceSquared( WorldPosition ) > 200 * 200 || player.Tags.Has( "noclip" ) ) continue;
+			if ( !_collider.IsValid() || GetComponent<Rigidbody>() is not { MotionEnabled: true } body ) return;
+			var bounds = _collider.GetWorldBounds();
+			if ( bounds.Maxs.z < feet.z || bounds.Mins.z > feet.z + player.CurrentHeight ) continue;
+
+			// how far into the player's reach the nearest of it is: a little wider than the player, whose box is as wide as
+			// this is far, so that it is on its way before it is walked into
+			float radius = MathF.Max( player.BodyRadius, 1 );
+			var middle = feet.WithZ( Math.Clamp( bounds.Center.z, feet.z, feet.z + player.CurrentHeight ) );
+			float depth = radius - (_collider.FindClosestPoint( middle ) - middle).WithZ( 0 ).Length;
+			if ( depth <= 0 ) continue;
+
+			var away = (bounds.Center - middle).WithZ( 0 );
+			away = away.Length > 1 ? away.Normal : player.EyeAngles.WithPitch( 0 ).Forward;
+			// the speed they mean to go at is known of everyone's player, where the speed they do go at is not
+			float share = MathF.Min( depth / radius, 1 );
+			float walked = MathF.Max( player.WishVelocity.Dot( away ), 0 ) * MathF.Min( share * 2, 1 );
+			float lacking = ShoveSpeed * share + walked - body.Velocity.Dot( away );
+			if ( lacking > 0 ) body.Velocity += away * MathF.Min( lacking, ShoveAcceleration * Time.Delta );
+		}
+	}
 
 	/// <summary>Where a barrel's fire starts and where it burns: at its foot and top, or along its side when it lies tipped over.</summary>
 	(Vector3 Base, Vector3 Top, bool Tipped) BarrelOffsets()

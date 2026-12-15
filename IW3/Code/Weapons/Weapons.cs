@@ -117,8 +117,7 @@ public sealed partial class Cod4Mount
 			foreach ( var role in ViewAnims )
 			{
 				if ( WeaponAnim( data, role ) is not { } anim ) continue;
-				float rate = anim.FrameRate > 0 ? anim.FrameRate : 30;
-				float duration = Math.Max( 1, anim.FrameCount ) / rate;
+				float duration = AnimDuration( data, role, anim );
 				info.Durations[role] = duration;
 
 				// animation events play the sounds the weapon maps them to
@@ -130,6 +129,10 @@ public sealed partial class Cod4Mount
 			return info;
 		} );
 	}
+
+	/// <summary>How long an animation of a weapon's lasts, in seconds: the time the weapon gives it, or else its own.</summary>
+	internal static float AnimDuration( WeaponData data, string role, AnimData anim ) =>
+		data.AnimTimes.TryGetValue( role, out float time ) ? time : Math.Max( 1, anim.FrameCount ) / (anim.FrameRate > 0 ? anim.FrameRate : 30);
 
 	/// <summary>The game names weapons by a key into its localised strings.</summary>
 	string WeaponTitle( WeaponData data )
