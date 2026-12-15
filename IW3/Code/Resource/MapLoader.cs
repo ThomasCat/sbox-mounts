@@ -363,7 +363,11 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 			if ( set.Indices.Count >= 3 ) builder.AddCollisionMesh( set.Vertices, set.Indices );
 
 			var go = new GameObject( true, $"{(ofModels ? "model collision" : kind == CollisionKind.Solid ? "collision" : name)} ({surface})" ) { IsStatic = true };
-			if ( kind == CollisionKind.PlayerClip ) go.Tags.Add( "playerclip" );
+			if ( kind == CollisionKind.PlayerClip )
+			{
+				go.Tags.Add( "playerclip" );
+				go.AddComponent<Cod4PlayerClip>();
+			}
 			if ( kind == CollisionKind.ShotClip ) go.Tags.Add( "bulletclip" );
 			if ( ofModels || kind == CollisionKind.ShotClip ) go.Tags.Add( Cod4MapCollision.ModelTag );
 			var collider = go.AddComponent<ModelCollider>();

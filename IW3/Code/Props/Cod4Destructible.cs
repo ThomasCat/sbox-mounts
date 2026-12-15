@@ -365,8 +365,20 @@ public sealed class Cod4Destructible : Component, Component.IDamageable
 		if ( damage.Tags.Has( "explosion" ) || damage.Tags.Has( "blast" ) ) return "splash";
 		if ( damage.Tags.Has( "melee" ) ) return "melee";
 		if ( damage.Tags.Has( "impact" ) || damage.Tags.Has( "physics" ) || damage.Tags.Has( "crush" ) ) return "impact";
-		if ( damage.Tags.Has( "bullet" ) ) return "bullet";
+		if ( damage.Tags.Has( "bullet" ) || damage.Tags.Has( "buckshot" ) ) return "bullet";
 		return "unknown";
+	}
+
+	/// <summary>The least a bullet does to a vehicle: what one from the game's own rifles does.</summary>
+	const float LeastBullet = 30;
+
+	// vehicles have health to suit the game's weapons, and a bullet from most others does less than half what one of its
+	// does. Each pellet of a shot is counted here, before they are added together
+	bool IDamageable.OnTraceAttack( in DamageInfo hit )
+	{
+		bool bullet = hit.Tags.Has( "bullet" ) || hit.Tags.Has( "buckshot" );
+		if ( bullet && hit.Damage > 0 && !(hit.Weapon.IsValid() && hit.Weapon.GetComponent<Cod4Weapon>().IsValid()) ) hit.Damage = MathF.Max( hit.Damage, LeastBullet );
+		return false;
 	}
 
 	public void OnDamage( in DamageInfo damage )
