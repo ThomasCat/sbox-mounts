@@ -335,7 +335,9 @@ public sealed class Cod4Destructible : Component, Component.IDamageable
 		string tag = null;
 		foreach ( var zone in _zones )
 		{
-			if ( !zone.Collider.IsValid() || !zone.Collider.Enabled || !zone.Bounds.Trace( ray, 100000, out _ ) ) continue;
+			if ( !zone.Collider.IsValid() || !zone.Collider.Enabled ) continue;
+			// tracing a box from within it finds nothing, and the line begins within that of a sloping window
+			if ( !zone.Bounds.Contains( start ) && !zone.Bounds.Trace( ray, 100000, out _ ) ) continue;
 			var t = zone.Triangles;
 			for ( int i = 0; i + 2 < t.Count; i += 3 )
 			{
