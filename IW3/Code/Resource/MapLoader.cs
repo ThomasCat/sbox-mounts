@@ -124,6 +124,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 	{
 		BuildWorld( zone, world, address );
 
+		new GameObject( true, "collision rules" ).AddComponent<Cod4MapCollision>();
 		BuildCollision( clip, world, brushModels );
 		BuildStaticModels( world );
 		BuildLighting( zone, world, worldspawn );
@@ -143,7 +144,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 
 		// what walks finds its way over the level's collision; what only stops shots is not in its way
 		var nav = Game.ActiveScene.NavMesh;
-		nav.ExcludedBodies.Add( "bulletclip" );
+		nav.ExcludedBodies.Add( Cod4MapCollision.ModelTag );
 		nav.AgentStepSize = 18;
 		nav.IsEnabled = true;
 		BuildEntities( entities );
@@ -284,17 +285,17 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 
 	/// <summary>
 	/// Collision comes from the level's collision map rather than from what is drawn: its brushes as convex solids, its
-	/// terrain triangles, and the collision triangles of each static model. What only stops players or only stops shots
-	/// goes on objects of its own, tagged for traces to leave out.
+	/// terrain triangles, and the collision triangles of each static model. What only stops players or only stops shots,
+	/// as a static model does, goes on objects of its own, tagged for traces to leave out.
 	/// </summary>
 	void BuildCollision( ClipMapData clip, WorldData world, Dictionary<int, Vector3> brushModels )
 	{
-		var sets = new Dictionary<(CollisionKind Kind, string Surface), CollisionSet>();
+		var sets = new Dictionary<(CollisionKind Kind, string Surface, bool Models), CollisionSet>();
 		GameObject ladders = null;
-		CollisionSet Set( CollisionKind kind, int surface )
+		CollisionSet Set( CollisionKind kind, int surface, bool models = false )
 		{
 			// only what stops shots needs to know what it is made of
-			var key = (kind, kind == CollisionKind.PlayerClip ? "default" : ModelBuild.SurfaceName( surface ));
+			var key = (kind, kind == CollisionKind.PlayerClip ? "default" : ModelBuild.SurfaceName( surface ), models);
 			return sets.TryGetValue( key, out var set ) ? set : sets[key] = new CollisionSet();
 		}
 
@@ -332,7 +333,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 				if ( Host.Find( XAssetType.XModel, inst.Model, out var modelZone, out var model ) )
 				{
 					foreach ( var (contents, surface, triangles, _) in ZoneReader.ReadModelCollision( modelZone, model ) )
-						if ( Contents.Kind( contents ) is var kind and not CollisionKind.None ) surfaces.Add( (kind, surface, triangles) );
+						if ( Contents.Kind( contents ) is var kind and not (CollisionKind.None or CollisionKind.PlayerClip) ) surfaces.Add( (kind, surface, triangles) );
 				}
 			}
 			if ( surfaces.Count == 0 ) continue;
@@ -344,7 +345,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 			var up = ModelBuild.ToVector( inst.Axis, 6 ) * scale;
 			foreach ( var (kind, surface, triangles) in surfaces )
 			{
-				var set = Set( kind, surface );
+				var set = Set( kind, surface, true );
 				for ( int i = 0; i < triangles.Length; i += 3 )
 				{
 					set.Indices.Add( set.Vertices.Count );
@@ -353,17 +354,18 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 			}
 		}
 
-		foreach ( var ((kind, surface), set) in sets )
+		foreach ( var ((kind, surface, ofModels), set) in sets )
 		{
 			if ( set.Hulls.Count == 0 && set.Indices.Count < 3 ) continue;
-			var name = kind.ToString().ToLowerInvariant();
+			var name = (ofModels ? "models_" : "") + kind.ToString().ToLowerInvariant();
 			var builder = Model.Builder.WithName( $"cod4map/{Cod4Mount.SafeName( worldName )}_{name}_{surface}" ).WithSurface( surface );
 			foreach ( var hull in set.Hulls ) builder.AddCollisionHull( hull );
 			if ( set.Indices.Count >= 3 ) builder.AddCollisionMesh( set.Vertices, set.Indices );
 
-			var go = new GameObject( true, $"{(kind == CollisionKind.Solid ? "collision" : name)} ({surface})" ) { IsStatic = true };
+			var go = new GameObject( true, $"{(ofModels ? "model collision" : kind == CollisionKind.Solid ? "collision" : name)} ({surface})" ) { IsStatic = true };
 			if ( kind == CollisionKind.PlayerClip ) go.Tags.Add( "playerclip" );
 			if ( kind == CollisionKind.ShotClip ) go.Tags.Add( "bulletclip" );
+			if ( ofModels || kind == CollisionKind.ShotClip ) go.Tags.Add( Cod4MapCollision.ModelTag );
 			var collider = go.AddComponent<ModelCollider>();
 			collider.Model = Keep( builder.Create() );
 			collider.Static = true;
@@ -552,7 +554,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 			go.AddComponent<ModelRenderer>().Model = model;
 			if ( !breaks ) continue;
 			go.NetworkMode = NetworkMode.Object;
-			go.Tags.Add( "debris" );
+			go.Tags.Add( "debris", Cod4MapCollision.ModelTag );
 			Cod4Props.Build( go, PropKind.Breakable, inst.Model, inst.Model, false, movable: false );
 		}
 	}
@@ -657,6 +659,9 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 				go.WorldPosition = position;
 				go.WorldRotation = new Angles( angles[0], angles[1], angles[2] ).ToRotation();
 
+				// a barrel stops players itself, its brush being left out above
+				if ( !IsBarrel( e ) ) go.Tags.Add( Cod4MapCollision.ModelTag );
+
 				// what the game's scripts let be destroyed is built to be: its vehicles, fuel barrels and televisions
 				var targetname = e.GetValueOrDefault( "targetname" );
 				if ( targetname == "destructible" && e.GetValueOrDefault( "destructible_type" ) is { } destructible && Host.GetDestructible( destructible, multiplayer ) is not null )
@@ -691,7 +696,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 				if ( ent.Breaks ) go.NetworkMode = NetworkMode.Object;
 				go.WorldPosition = ModelBuild.ToVector( ent.Origin );
 				go.WorldRotation = ModelBuild.ToRotation( ent.Rotation );
-				go.Tags.Add( "debris" );
+				go.Tags.Add( "debris", Cod4MapCollision.ModelTag );
 				Cod4Props.Build( go, PropKind.Breakable, ent.Model, ent.Model, false, movable: false );
 				var prop = go.GetComponent<Cod4Breakable>();
 				// clutter does not break: it has no health to lose

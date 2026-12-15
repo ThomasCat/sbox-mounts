@@ -536,7 +536,7 @@ public sealed class Cod4Destructible : Component, Component.IDamageable
 
 		var go = new GameObject( true, state.Model );
 		go.WorldTransform = at.WithScale( 1 );
-		go.Tags.Add( "debris" );
+		go.Tags.Add( "debris", Cod4MapCollision.ModelTag );
 		go.AddComponent<ModelRenderer>().Model = model;
 		// the pieces are thin and oddly shaped; a box of their size is enough for them to tumble
 		var box = go.AddComponent<BoxCollider>();

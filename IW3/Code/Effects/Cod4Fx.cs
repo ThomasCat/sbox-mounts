@@ -491,7 +491,7 @@ public sealed class Cod4Fx : Component
 		var frame = p.SpawnFrame ??= p.Owner.Frame;
 		p.Axis = frame.Rotation * p.SpawnRotation;
 		go.WorldRotation = p.Axis;
-		go.Tags.Add( "debris" );
+		go.Tags.Add( "debris", Cod4MapCollision.ModelTag );
 
 		Collider collider;
 		if ( model.Physics is { Parts.Count: > 0 } shape && shape.Parts.Any( x => x.Hulls.Count > 0 ) && shape.Parts.All( x => x.Meshes.Count == 0 ) )

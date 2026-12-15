@@ -59,6 +59,8 @@ public sealed class Cod4Breakable : Component, Component.IDamageable, Component.
 	{
 		if ( _mount.LoadModel( name ) is not { } model ) return;
 		_model = name;
+		// the brush that keeps players out of a barrel goes when it blows up
+		if ( Kind == PropKind.Barrel && name.StartsWith( "com_barrel_piece", StringComparison.OrdinalIgnoreCase ) ) Tags.Add( Cod4MapCollision.ModelTag );
 		_renderer.Model = model;
 		_collider?.Destroy();
 
