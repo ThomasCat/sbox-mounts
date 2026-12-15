@@ -29,7 +29,7 @@ public sealed partial class Cod4Mount
 	[
 		"idle", "idle_empty", "fire", "fire_last", "rechamber", "reload", "reload_empty", "reload_start", "reload_end",
 		"raise", "raise_first", "drop", "sprint_in", "sprint_loop", "sprint_out", "melee",
-		"ads_up", "ads_down", "ads_fire", "ads_fire_last", "ads_rechamber",
+		"ads_up", "ads_down", "ads_fire", "ads_fire_last", "ads_rechamber", "nvg_on", "nvg_off",
 	];
 
 	/// <summary>
@@ -86,9 +86,8 @@ public sealed partial class Cod4Mount
 		{
 			var info = new WeaponInfo { Data = data, Title = WeaponTitle( data ) };
 			// raising the sights moves one bone, which carries the hands and the gun; where it ends is the aimed pose
-			if ( data.Anims.TryGetValue( "ads_up", out var raise ) && Find( XAssetType.XAnim, raise, out var raiseZone, out var raiseAddress ) )
+			if ( WeaponAnim( data, "ads_up" ) is { } up )
 			{
-				var up = ZoneReader.ReadAnim( raiseZone, raiseAddress );
 				if ( up.Tracks.FirstOrDefault( t => t.Bone.Equals( "tag_ads", StringComparison.OrdinalIgnoreCase ) ) is { } track )
 				{
 					Span<float> q = stackalloc float[4];
@@ -100,8 +99,7 @@ public sealed partial class Cod4Mount
 
 			foreach ( var role in ViewAnims )
 			{
-				if ( !data.Anims.TryGetValue( role, out var animName ) || !Find( XAssetType.XAnim, animName, out var zone, out var address ) ) continue;
-				var anim = ZoneReader.ReadAnim( zone, address );
+				if ( WeaponAnim( data, role ) is not { } anim ) continue;
 				float rate = anim.FrameRate > 0 ? anim.FrameRate : 30;
 				float duration = Math.Max( 1, anim.FrameCount ) / rate;
 				info.Durations[role] = duration;

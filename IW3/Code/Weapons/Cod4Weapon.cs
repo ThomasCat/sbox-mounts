@@ -4,7 +4,7 @@ namespace IW3;
 
 /// <summary>A gun from the game: its settings come from the weapon's definition, read when its pickup is made.</summary>
 [Hide]
-public sealed class Cod4Weapon : BaseCombatWeapon
+public sealed partial class Cod4Weapon : BaseCombatWeapon
 {
 	const string MountName = "cod4";
 
@@ -115,7 +115,7 @@ public sealed class Cod4Weapon : BaseCombatWeapon
 		bool held = IsHeld && IsActive && ViewModel.IsValid() && Holder is PlayerController;
 		UpdateSprint( held );
 		if ( !IsHeld || !IsActive || IsReloading || Sprinting || Clip1 <= 0 ) _burstLeft = 0;
-		Aiming = held && !IsReloading && !Sprinting && (Input.Down( "attack2" ) || ForceAim);
+		Aiming = held && !IsReloading && !Sprinting && !Busy && (Input.Down( "attack2" ) || ForceAim);
 
 		float time = Aiming ? info.Data.AimInTime : info.Data.AimOutTime;
 		Aim = Aim.Approach( Aiming ? 1 : 0, Time.Delta / MathF.Max( time, 0.05f ) );
@@ -158,12 +158,12 @@ public sealed class Cod4Weapon : BaseCombatWeapon
 		// soon as the player is moving fast enough to sprint
 		if ( IsReloading && Input.Pressed( player.AltMoveButton ) ) _sprintBroken = false;
 		if ( IsReloading && could && !_sprintBroken ) CancelReload();
-		Sprinting = could && !_sprintBroken && !IsReloading;
+		Sprinting = could && !_sprintBroken && !IsReloading && !Busy;
 		if ( was && !Sprinting )
 			_sprintRecovered = Info?.Durations.GetValueOrDefault( "sprint_out" ) ?? 0;
 	}
 
-	public override bool CanPrimaryAttack() => !Sprinting && _sprintRecovered && base.CanPrimaryAttack();
+	public override bool CanPrimaryAttack() => !Sprinting && !Busy && _sprintRecovered && base.CanPrimaryAttack();
 
 	/// <summary>How long after a burst the gun will not fire, as the game's player_burstFireCooldown.</summary>
 	const float BurstCooldown = 0.2f;
@@ -666,7 +666,11 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 	}
 
 	// a reload given up leaves the gun at rest, from where it can drop into a sprint
-	public override void OnReloadCancel() => Idle();
+	// unless something else, such as the knife, has already taken over from it
+	public override void OnReloadCancel()
+	{
+		if ( _role is null or "reload" or "reload_empty" or "reload_start" or "reload_end" ) Idle();
+	}
 
 	public override void OnReloadFinish()
 	{

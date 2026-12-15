@@ -9,7 +9,7 @@ namespace IW3;
 /// </summary>
 sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 {
-	const string AttachBone = "tag_weapon";
+	const string AttachBone = "tag_weapon", KnifeBone = "tag_knife_attach", GogglesBone = "tag_gasmask";
 
 	sealed class Bone
 	{
@@ -35,46 +35,79 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 		foreach ( var b in hands.Bones )
 			bones.Add( new Bone { Name = b.Name, Parent = b.Parent, World = Bind( b ), Stored = ModelBuild.ToVector( b.LocalPosition ) } );
 
-		// the gun's bones follow, placed where the hands hold it
-		int attach = Math.Max( 0, bones.FindIndex( b => b.Name == AttachBone ) );
-		var hold = bones[attach].World;
-		var map = new int[gun.Bones.Count];
-		for ( int i = 0; i < gun.Bones.Count; i++ )
+		// the gun's bones follow, placed where the hands hold it, then those of the knife and the goggles where they are held
+		var surfaces = new List<SurfaceData>( hands.Surfaces );
+		surfaces.AddRange( Join( bones, gun, Math.Max( 0, bones.FindIndex( b => b.Name == AttachBone ) ) ) );
+		var knife = Extra( Host.Find( XAssetType.XModel, weapon.KnifeModel, out zone, out address ) ? ZoneReader.ReadModel( zone, address ) : null, KnifeBone );
+		var goggles = Extra( Host.Goggles, GogglesBone );
+
+		HashSet<string> Extra( XModelData part, string at )
 		{
-			var b = gun.Bones[i];
-			int known = bones.FindIndex( x => x.Name == b.Name );
-			if ( known >= 0 ) { map[i] = known; continue; }
-			map[i] = bones.Count;
-			bones.Add( new Bone { Name = b.Name, Parent = b.Parent >= 0 ? map[b.Parent] : attach, World = hold.ToWorld( Bind( b ) ), Stored = ModelBuild.ToVector( b.LocalPosition ) } );
+			int bone = bones.FindIndex( b => b.Name == at );
+			if ( part is null || bone < 0 || part.Bones.Any( b => bones.Any( x => x.Name == b.Name ) ) ) return [];
+			surfaces.AddRange( Join( bones, part, bone ) );
+			return part.Bones.Select( b => b.Name ).ToHashSet();
 		}
+
 		if ( bones.Count > 255 ) return null;
 		foreach ( var bone in bones ) bone.Local = bone.Parent >= 0 ? bones[bone.Parent].World.ToLocal( bone.World ) : bone.World;
 
-		foreach ( var surface in gun.Surfaces ) Move( surface, hold, map );
 		foreach ( var surface in hands.Surfaces ) surface.BoneIndices ??= new byte[surface.VertexCount * 4];
 
 		var builder = Model.Builder.WithName( Path );
 		foreach ( var bone in bones )
 			builder.AddBone( bone.Name, bone.World.Position, bone.World.Rotation, bone.Parent >= 0 ? bones[bone.Parent].Name : null );
-		if ( ModelBuild.AddMeshes( Host, builder, hands.Surfaces.Concat( gun.Surfaces ), -1, true ) == 0 ) return null;
+		if ( ModelBuild.AddMeshes( Host, builder, surfaces, -1, true ) == 0 ) return null;
 
 		var hidden = new HashSet<string>( weapon.HideTags, StringComparer.OrdinalIgnoreCase );
-		AnimData Anim( string role ) => weapon.Anims.TryGetValue( role, out var name ) && Host.Find( XAssetType.XAnim, name, out zone, out address ) ? ZoneReader.ReadAnim( zone, address ) : null;
 
 		// raising the gun to the eye moves one bone, which the weapon does itself so that it blends with everything else
 		foreach ( var role in Cod4Mount.ViewAnims )
 		{
-			if ( role is "ads_up" or "ads_down" || Anim( role ) is not { } anim ) continue;
-			Bake( builder, role, anim, bones, hidden, null );
+			if ( role is "ads_up" or "ads_down" || Host.WeaponAnim( weapon, role ) is not { } anim ) continue;
+			// the knife and the goggles are only in the hands while they are used
+			var away = new HashSet<string>( hidden, StringComparer.OrdinalIgnoreCase );
+			if ( role != "melee" ) away.UnionWith( knife );
+			// once over the eyes the goggles are looked through, behind a view gone black, and are not seen again until it is back
+			Bake( builder, role, anim, bones, null, ( bone, time ) => away.Contains( bone ) || goggles.Contains( bone ) && role switch
+			{
+				"nvg_on" => time > weapon.GogglesOnBlack,
+				"nvg_off" => time < weapon.GogglesOffBlack,
+				_ => true,
+			} );
 		}
 		return builder.Create();
 	}
 
 	static Transform Bind( BoneData bone ) => new( ModelBuild.ToVector( bone.Position ), ModelBuild.ToRotation( bone.Rotation ) );
 
-	/// <summary>Moves a surface of the gun to where it is held, and points its vertices at the shared skeleton's bones.</summary>
-	static void Move( SurfaceData s, Transform hold, int[] map )
+	/// <summary>
+	/// Hangs something held from a bone of the hands: adds its bones to theirs, and gives its surfaces as they are there.
+	/// </summary>
+	static List<SurfaceData> Join( List<Bone> bones, XModelData part, int attach )
 	{
+		var hold = bones[attach].World;
+		var map = new int[part.Bones.Count];
+		for ( int i = 0; i < part.Bones.Count; i++ )
+		{
+			var b = part.Bones[i];
+			int known = bones.FindIndex( x => x.Name == b.Name );
+			if ( known >= 0 ) { map[i] = known; continue; }
+			map[i] = bones.Count;
+			bones.Add( new Bone { Name = b.Name, Parent = b.Parent >= 0 ? map[b.Parent] : attach, World = hold.ToWorld( Bind( b ) ), Stored = ModelBuild.ToVector( b.LocalPosition ) } );
+		}
+		return part.Surfaces.Select( s => Moved( s, hold, map ) ).ToList();
+	}
+
+	/// <summary>A copy of a surface where it is held, with its vertices pointed at the shared skeleton's bones.</summary>
+	static SurfaceData Moved( SurfaceData from, Transform hold, int[] map )
+	{
+		var s = new SurfaceData
+		{
+			Material = from.Material, VertexCount = from.VertexCount, Indices = from.Indices, TexCoords = from.TexCoords, Colors = from.Colors,
+			Positions = [.. from.Positions], Normals = [.. from.Normals], Tangents = [.. from.Tangents],
+			BoneWeights = from.BoneWeights, BoneIndices = from.BoneIndices is null ? null : [.. from.BoneIndices],
+		};
 		for ( int i = 0; i < s.VertexCount; i++ )
 		{
 			var position = hold.PointToWorld( new Vector3( s.Positions[i * 3], s.Positions[i * 3 + 1], s.Positions[i * 3 + 2] ) );
@@ -89,6 +122,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 		s.BoneIndices ??= new byte[s.VertexCount * 4];
 		for ( int i = 0; i < s.BoneIndices.Length; i++ )
 			s.BoneIndices[i] = (byte)map[Math.Min( (int)s.BoneIndices[i], map.Length - 1 )];
+		return s;
 	}
 
 	/// <summary>
@@ -119,17 +153,18 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 		return pose;
 	}
 
-	/// <summary>Samples an animation at each of its frames. Attachments the weapon hides are shrunk away.</summary>
-	static void Bake( ModelBuilder builder, string role, AnimData anim, List<Bone> bones, HashSet<string> hidden, List<Transform> under )
+	/// <summary>Samples an animation at each of its frames. What is hidden at a time, in seconds, is shrunk away.</summary>
+	static void Bake( ModelBuilder builder, string role, AnimData anim, List<Bone> bones, List<Transform> under, Func<string, float, bool> hidden )
 	{
-		var animation = builder.AddAnimation( role, anim.FrameRate > 0 ? anim.FrameRate : 30 )
+		float rate = anim.FrameRate > 0 ? anim.FrameRate : 30;
+		var animation = builder.AddAnimation( role, rate )
 			.WithLooping( role is "idle" or "idle_empty" or "sprint_loop" );
 
 		for ( int frame = 0; frame <= anim.FrameCount; frame++ )
 		{
 			var pose = Pose( anim, frame, bones, under );
 			for ( int i = 0; i < bones.Count; i++ )
-				if ( hidden.Contains( bones[i].Name ) ) pose[i] = pose[i].WithScale( 0.001f );
+				if ( hidden( bones[i].Name, frame / rate ) ) pose[i] = pose[i].WithScale( 0.001f );
 			animation.AddFrame( pose );
 		}
 	}

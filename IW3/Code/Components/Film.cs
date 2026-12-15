@@ -60,34 +60,17 @@ public sealed class Cod4Film : BasePostProcess<Cod4Film>
 			text = mount.ReadVision( LevelVision );
 		}
 
-		var vision = ZoneReader.ReadVision( text );
-		float Number( string key, float fallback ) => float.TryParse( vision.GetValueOrDefault( key ), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v ) ? v : fallback;
-		Vector3 Tint( string key ) => MapLoader.Floats( vision.GetValueOrDefault( key ), 3 ) is { } t ? new Vector3( t[0], t[1], t[2] ) : Vector3.One;
-
-		FilmEnabled = vision.GetValueOrDefault( "r_filmEnable" ) == "1";
-		Desaturation = Number( "r_filmDesaturation", 0.2f );
-		Contrast = Number( "r_filmContrast", 1 );
-		Brightness = Number( "r_filmBrightness", 0 );
-		DarkTint = Tint( "r_filmDarkTint" );
-		LightTint = Tint( "r_filmLightTint" );
-		if ( vision.GetValueOrDefault( "r_filmInvert" ) == "1" )
-		{
-			// the game inverts by turning the contrast's slope over and lifting the result by one; the shader works its
-			// middle out from the contrast it is given, so what that moves is taken back off here
-			Brightness += 1 - Contrast;
-			Contrast = -Contrast;
-		}
-
-		GlowIntensity = vision.GetValueOrDefault( "r_glow" ) == "1" ? Number( "r_glowBloomIntensity0", 1 ) : 0;
-		GlowCutoff = Number( "r_glowBloomCutoff", 0.5f );
-		GlowDesaturation = Number( "r_glowBloomDesaturation", 0 );
-		GlowRadius = Number( "r_glowRadius0", 6 );
+		var vision = VisionSettings.Read( text );
+		(FilmEnabled, Desaturation, Contrast, Brightness, DarkTint, LightTint) = (vision.Film, vision.Desaturation, vision.Contrast, vision.Brightness, vision.DarkTint, vision.LightTint);
+		(GlowIntensity, GlowCutoff, GlowDesaturation, GlowRadius) = (vision.GlowIntensity, vision.GlowCutoff, vision.GlowDesaturation, vision.GlowRadius);
 	}
 
 	public override void Render()
 	{
 		if ( _asked != (VisionOverride ?? "") && Cod4Weapon.ContentMount is { } mount ) Apply( mount );
 		if ( !FilmEnabled && GlowIntensity <= 0 ) return;
+		// night vision goggles show the world by their own grading in place of this
+		if ( Cod4NightVision.Local is { Looking: true } ) return;
 
 		_shader ??= Material.FromShader( "shaders/iw3/film.shader" );
 		if ( _shader is null ) return;
@@ -103,5 +86,41 @@ public sealed class Cod4Film : BasePostProcess<Cod4Film>
 		Attributes.Set( "GlowDesaturation", GetWeighted( x => x.GlowDesaturation ) );
 		Attributes.Set( "GlowRadius", GetWeighted( x => x.GlowRadius, 6f ) );
 		Blit( BlitMode.WithBackbuffer( _shader, Stage.BeforePostProcess, 9000, mip: GetWeighted( x => x.GlowIntensity ) > 0 ), "CoD4 Film and Glow" );
+	}
+}
+
+/// <summary>What a vision file of the game sets: how the picture is graded, and the glow around what is bright.</summary>
+sealed class VisionSettings
+{
+	public bool Film;
+	public float Desaturation, Contrast = 1, Brightness, GlowCutoff = 0.5f, GlowIntensity, GlowDesaturation, GlowRadius = 6;
+	public Vector3 DarkTint = Vector3.One, LightTint = Vector3.One;
+
+	public static VisionSettings Read( string text )
+	{
+		var s = new VisionSettings();
+		var vision = ZoneReader.ReadVision( text );
+		float Number( string key, float fallback ) => float.TryParse( vision.GetValueOrDefault( key ), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v ) ? v : fallback;
+		Vector3 Tint( string key ) => MapLoader.Floats( vision.GetValueOrDefault( key ), 3 ) is { } t ? new Vector3( t[0], t[1], t[2] ) : Vector3.One;
+
+		s.Film = vision.GetValueOrDefault( "r_filmEnable" ) == "1";
+		s.Desaturation = Number( "r_filmDesaturation", 0.2f );
+		s.Contrast = Number( "r_filmContrast", 1 );
+		s.Brightness = Number( "r_filmBrightness", 0 );
+		s.DarkTint = Tint( "r_filmDarkTint" );
+		s.LightTint = Tint( "r_filmLightTint" );
+		if ( vision.GetValueOrDefault( "r_filmInvert" ) == "1" )
+		{
+			// the game inverts by turning the contrast's slope over and lifting the result by one; the shader works its
+			// middle out from the contrast it is given, so what that moves is taken back off here
+			s.Brightness += 1 - s.Contrast;
+			s.Contrast = -s.Contrast;
+		}
+
+		s.GlowIntensity = vision.GetValueOrDefault( "r_glow" ) == "1" ? Number( "r_glowBloomIntensity0", 1 ) : 0;
+		s.GlowCutoff = Number( "r_glowBloomCutoff", 0.5f );
+		s.GlowDesaturation = Number( "r_glowBloomDesaturation", 0 );
+		s.GlowRadius = Number( "r_glowRadius0", 6 );
+		return s;
 	}
 }

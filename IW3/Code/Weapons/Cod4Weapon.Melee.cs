@@ -1,0 +1,126 @@
+using IW3.Formats;
+
+namespace IW3;
+
+/// <summary>What the hands do besides firing: a swing of the knife, and putting on and taking off night vision goggles.</summary>
+public sealed partial class Cod4Weapon
+{
+	[ConVar( "cod4.key_melee", ConVarFlags.Saved, Help = "Key that swings the knife with a Call of Duty 4 weapon out" )]
+	public static string MeleeKey { get; set; } = "H";
+
+	[ConVar( "cod4.key_nightvision", ConVarFlags.Saved, Help = "Key that puts on and takes off Call of Duty 4's night vision goggles with one of its weapons out" )]
+	public static string NightVisionKey { get; set; } = "N";
+
+	/// <summary>The game's player_meleeRange, player_meleeWidth and player_meleeHeight.</summary>
+	const float MeleeRange = 64, MeleeWidth = 10, MeleeHeight = 10;
+
+	// the hands are taken up until this is over: no firing, aiming, reloading or sprinting
+	TimeUntil _handsFree;
+	// when the knife reaches what it is swung at
+	TimeUntil? _knifeLands;
+
+	internal bool Busy => _handsFree > 0;
+
+	internal static bool KeyPressed( string key ) => !string.IsNullOrWhiteSpace( key ) && Input.Keyboard.Pressed( key.Trim() );
+
+	public override bool CanReload() => !Busy && base.CanReload();
+
+	protected override void Think()
+	{
+		base.Think();
+		if ( Holder is not PlayerController player || Info is not { } info ) return;
+		Cod4NightVision.Local?.WeaponOut();
+
+		if ( _knifeLands is { } lands && lands <= 0 )
+		{
+			_knifeLands = null;
+			Stab( player, info.Data );
+		}
+		if ( KeyPressed( MeleeKey ) ) Melee( info.Data );
+		else if ( KeyPressed( NightVisionKey ) ) ToggleGoggles( player, info.Data );
+	}
+
+	protected override void OnHolstered()
+	{
+		_knifeLands = null;
+		_handsFree = 0;
+		base.OnHolstered();
+	}
+
+	void TakeHands( string role, float time )
+	{
+		// as with firing, a sprint under way does not carry on afterwards until run is pressed afresh
+		_sprintBroken = true;
+		_handsFree = time;
+		SetNextFire( time );
+		ViewModel?.GetComponent<Cod4WeaponView>()?.Play( role );
+		HandSound( role );
+	}
+
+	/// <summary>
+	/// The game's knife: it can be swung whenever a shot could be fired, and during a reload, which it gives up, but not
+	/// while looking through a scope.
+	/// </summary>
+	void Melee( WeaponData data )
+	{
+		if ( Busy || NextPrimaryFire > 0 || _burstLeft > 0 || data.MeleeDamage <= 0 || data.MeleeTime <= 0 ) return;
+		if ( Aim > 0 && data.AimOverlayed ) return;
+		if ( IsReloading ) CancelReload();
+		_knifeLands = data.MeleeDelay;
+		TakeHands( "melee", data.MeleeTime );
+		PostWeaponEvent( WeaponEvents.Attack );
+	}
+
+	void Stab( PlayerController player, WeaponData data )
+	{
+		var tr = KnifeTrace( player.EyeTransform );
+		if ( !tr.Hit ) return;
+		// the game adds up to four at random
+		ShootBullet( tr, data.MeleeDamage + Game.Random.Int( 0, 4 ), Ballistics.Force, ["melee"], hitboxTags: false );
+
+		bool flesh = tr.GameObject.IsValid()
+			&& (tr.GameObject.GetComponentInParent<PlayerController>().IsValid() || tr.GameObject.GetComponentInParent<Sandbox.Npcs.BaseNpc>().IsValid());
+		KnifeHitSound( tr.EndPosition, flesh );
+		if ( flesh && ViewModel?.GetComponent<SkinnedModelRenderer>()?.GetBoneObject( "tag_knife_fx" ) is { } blade )
+			Cod4Fx.Play( Scene, "impacts/flesh_hit_knife", blade.WorldTransform, blade );
+	}
+
+	/// <summary>
+	/// The game's Melee_Trace: a line ahead and four more to the corners about its end, and if none meets anything, two
+	/// across between the corners. The first to hit counts.
+	/// </summary>
+	SceneTraceResult KnifeTrace( Transform eye )
+	{
+		Vector3 Reach( float across, float up ) =>
+			eye.Position + eye.Rotation.Forward * MeleeRange + eye.Rotation.Right * across * MeleeWidth + eye.Rotation.Up * up * MeleeHeight;
+		SceneTraceResult Line( Vector3 from, Vector3 to ) => BulletTrace( new Ray( from, (to - from).Normal ), from.Distance( to ), 0 ).Run();
+
+		Vector3[] ends = [Reach( 0, 0 ), Reach( 1, 1 ), Reach( -1, 1 ), Reach( 1, -1 ), Reach( -1, -1 )];
+		SceneTraceResult tr = default;
+		foreach ( var end in ends )
+			if ( (tr = Line( eye.Position, end )).Hit ) return tr;
+		for ( int i = 1; i < ends.Length; i += 2 )
+			if ( (tr = Line( ends[i], ends[i + 1] )) is { Hit: true, StartedSolid: false } ) return tr;
+		tr.Hit = false;
+		return tr;
+	}
+
+	void ToggleGoggles( PlayerController player, WeaponData data )
+	{
+		if ( Busy || IsReloading || NextPrimaryFire > 0 || _burstLeft > 0 ) return;
+		bool on = !Cod4NightVision.Worn;
+		if ( on ) Cod4NightVision.PutOn( player, data );
+		else Cod4NightVision.Local.TakeOff( data );
+		TakeHands( on ? "nvg_on" : "nvg_off", on ? data.GogglesOnTime : data.GogglesOffTime );
+	}
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	void HandSound( string role ) => PlayRole( IsProxy ? role + "_world" : role );
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	void KnifeHitSound( Vector3 position, bool flesh )
+	{
+		if ( Application.IsDedicatedServer || ContentMount?.PickSound( flesh ? "melee_knife_hit_body" : "melee_knife_hit_other" ) is not { } file ) return;
+		if ( Sound.PlayFile( file ) is { } handle ) handle.Position = position;
+	}
+}

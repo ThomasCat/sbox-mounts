@@ -7,7 +7,7 @@ public enum WeaponFire { FullAuto, SingleShot, Burst2, Burst3, Burst4 }
 
 public sealed class WeaponData
 {
-	public string Name, DisplayName, GunModel, HandModel, WorldModel, AmmoName, ClipName, HudIcon, KillIcon, ProjectileModel;
+	public string Name, DisplayName, GunModel, HandModel, WorldModel, AmmoName, ClipName, HudIcon, KillIcon, ProjectileModel, KnifeModel;
 	/// <summary>Effects played at the muzzle and the ejection port when firing, seen in first person and by others.</summary>
 	public string ViewFlash, WorldFlash, ViewShell, WorldShell, ViewLastShell, WorldLastShell;
 	public WeaponKind Kind;
@@ -24,6 +24,12 @@ public sealed class WeaponData
 	public float[] LocationDamage;
 	public int ExplosionRadius, ExplosionDamage, ProjectileSpeed;
 	/// <summary>Times in seconds.</summary>
+	public float MeleeDelay, MeleeTime;
+	/// <summary>
+	/// Putting on night vision goggles, in seconds: how long it takes, when the view has gone black, and when the goggles
+	/// come on. Then taking them off: how long it takes, when they go off, and when the view starts to come back.
+	/// </summary>
+	public float GogglesOnTime, GogglesOnBlack, GogglesOnPower, GogglesOffTime, GogglesOffPower, GogglesOffBlack;
 	public float FireTime, ReloadTime, ReloadEmptyTime, ReloadAddTime, ReloadStartTime, ReloadEndTime, RaiseTime, DropTime, FirstRaiseTime;
 	/// <summary>Spread in degrees when standing, at rest and at most.</summary>
 	public float SpreadMin, SpreadMax;
@@ -93,13 +99,14 @@ public static partial class ZoneReader
 		("idle", 0x54), ("idle_empty", 0x58), ("fire", 0x5C), ("fire_last", 0x64), ("rechamber", 0x68), ("melee", 0x6C),
 		("reload", 0x74), ("reload_empty", 0x78), ("reload_start", 0x7C), ("reload_end", 0x80), ("raise", 0x84),
 		("raise_first", 0x88), ("drop", 0x8C), ("sprint_in", 0xA8), ("sprint_loop", 0xAC), ("sprint_out", 0xB0),
-		("ads_fire", 0xC0), ("ads_fire_last", 0xC4), ("ads_rechamber", 0xC8), ("ads_up", 0xCC), ("ads_down", 0xD0),
+		("ads_fire", 0xC0), ("ads_fire_last", 0xC4), ("ads_rechamber", 0xC8), ("ads_up", 0xCC), ("ads_down", 0xD0), ("nvg_on", 0xB8), ("nvg_off", 0xBC),
 	];
 
 	static readonly (string Name, uint Offset)[] WeaponSounds =
 	[
 		("pickup", 0x158), ("fire", 0x174), ("fire_world", 0x170), ("fire_loop", 0x17C), ("fire_stop", 0x184), ("fire_empty", 0x194),
-		("reload", 0x1B4), ("raise", 0x1F4), ("raise_first", 0x1FC),
+		("reload", 0x1B4), ("raise", 0x1F4), ("raise_first", 0x1FC), ("melee", 0x19C), ("melee_world", 0x198),
+		("nvg_on", 0x1DC), ("nvg_on_world", 0x1D8), ("nvg_off", 0x1E4), ("nvg_off_world", 0x1E0),
 	];
 
 	/// <summary>WeaponDef (0x878): strings, models and sound names by pointer, then settings. Times are milliseconds.</summary>
@@ -118,6 +125,7 @@ public static partial class ZoneReader
 			HandModel = Asset( XAssetType.XModel, 0x4C ),
 			WorldModel = Asset( XAssetType.XModel, 0x2BC ),
 			ProjectileModel = Asset( XAssetType.XModel, 0x584 ),
+			KnifeModel = Asset( XAssetType.XModel, 0x304 ),
 			ViewFlash = Asset( XAssetType.Fx, 0x14C ),
 			WorldFlash = Asset( XAssetType.Fx, 0x150 ),
 			ViewShell = Asset( XAssetType.Fx, 0x20C ),
@@ -142,6 +150,14 @@ public static partial class ZoneReader
 			MaxDamageRange = zone.F32( weapon + 0x808 ),
 			MinDamageRange = zone.F32( weapon + 0x80C ),
 			LocationDamage = Enumerable.Range( 0, 19 ).Select( i => zone.F32( weapon + 0x81C + (uint)i * 4 ) ).ToArray(),
+			MeleeDelay = Seconds( 0x360 ),
+			MeleeTime = Seconds( 0x380 ),
+			GogglesOnTime = Seconds( 0x3D4 ),
+			GogglesOnBlack = Seconds( 0x3D8 ),
+			GogglesOnPower = Seconds( 0x3DC ),
+			GogglesOffTime = Seconds( 0x3E0 ),
+			GogglesOffPower = Seconds( 0x3E4 ),
+			GogglesOffBlack = Seconds( 0x3E8 ),
 			FireTime = Seconds( 0x36C ),
 			ReloadTime = Seconds( 0x388 ),
 			ReloadEmptyTime = Seconds( 0x390 ),
@@ -231,6 +247,14 @@ public static partial class ZoneReader
 			var alias = zone.IsValid( text ) ? zone.String( text ) : null;
 			if ( !string.IsNullOrEmpty( alias ) ) data.Sounds[name] = alias;
 		}
+
+		// multiplayer's weapons were left without goggles: they get what every campaign weapon has
+		if ( data.GogglesOnTime <= 0 ) (data.GogglesOnTime, data.GogglesOnBlack, data.GogglesOnPower) = (1.5f, 0.6f, 1);
+		if ( data.GogglesOffTime <= 0 ) (data.GogglesOffTime, data.GogglesOffPower, data.GogglesOffBlack) = (1.5f, 0.3f, 0.45f);
+		data.Sounds.TryAdd( "nvg_on", "nightvision_wear_plr_default" );
+		data.Sounds.TryAdd( "nvg_on_world", "nightvision_wear_npc_default" );
+		data.Sounds.TryAdd( "nvg_off", "nightvision_remove_plr_default" );
+		data.Sounds.TryAdd( "nvg_off_world", "nightvision_remove_npc_default" );
 
 		// script strings: 8 tags to hide, then 16 animation event names and the 16 sounds they play
 		for ( uint i = 0; i < 8; i++ )

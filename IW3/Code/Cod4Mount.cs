@@ -192,6 +192,7 @@ public sealed partial class Cod4Mount : BaseGameMount
 								if ( sound.Loops ) _loopingSounds.TryAdd( sound.File, true );
 						if ( type == XAssetType.GfxWorld ) probeCounts[i] = Math.Clamp( zone.I32( address + 228 ), 0, 256 );
 						if ( type == XAssetType.Weapon ) _weaponData.TryAdd( name, ZoneReader.ReadWeapon( zone, address ) );
+						NoteGoggles( zone, type, address, name );
 						if ( type == XAssetType.Image && ZoneReader.ReadImage( zone, address ) is null ) continue;
 						list.Add( (type, name) );
 					}
@@ -460,5 +461,7 @@ public sealed partial class Cod4Mount : BaseGameMount
 		_weaponData.Clear();
 		_weaponTitles.Clear();
 		_weaponInfo.Clear();
+		_goggleAnims.Clear();
+		_goggles = null;
 	}
 }
