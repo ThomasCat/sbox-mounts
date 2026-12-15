@@ -46,7 +46,7 @@ public sealed partial class Cod4Mount
 		var key = Key( XAssetType.Sound, alias );
 		foreach ( var name in (string[])[map, multiplayer ? "localized_common_mp" : "common"] )
 		{
-			if ( !_contents.TryGetValue( name, out var contents ) || !contents.Contains( key ) ) continue;
+			if ( !_contents.TryGetValue( name, out var contents ) || !contents.ContainsKey( key ) ) continue;
 			if ( GetZone( name ) is { } loaded && loaded.Assets.TryGetValue( key, out var address ) ) return ZoneReader.ReadSoundAliases( loaded.Zone, address );
 		}
 		return Find( XAssetType.Sound, alias, out var zone, out var found ) ? ZoneReader.ReadSoundAliases( zone, found ) : [];

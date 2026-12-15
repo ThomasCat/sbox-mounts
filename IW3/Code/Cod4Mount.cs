@@ -37,8 +37,13 @@ public sealed partial class Cod4Mount : BaseGameMount
 
 	/// <summary>Where a model is found under the mount, without its extension.</summary>
 	internal string ModelPath( string name ) => $"xmodel/{_modelFolders.GetValueOrDefault( name ?? "", "common" )}/{SafeName( name )}";
-	/// <summary>The assets of every zone.</summary>
-	readonly Dictionary<string, HashSet<string>> _contents = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>
+	/// The assets of every zone, each with how far into what the zone's file unpacks to the asset ends: a zone read that
+	/// far has it.
+	/// </summary>
+	readonly Dictionary<string, Dictionary<string, int>> _contents = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>How much each zone's file unpacks to, for those that can be read in part.</summary>
+	readonly Dictionary<string, int> _zoneSizes = new( StringComparer.OrdinalIgnoreCase );
 
 	protected override void Initialize( InitializeContext context )
 	{
@@ -156,7 +161,8 @@ public sealed partial class Cod4Mount : BaseGameMount
 		var zones = _zoneFiles.Keys.OrderBy( z => { int i = Array.IndexOf( SharedZones, z ); return i < 0 ? SharedZones.Length : i; } )
 			.ThenBy( z => z, StringComparer.Ordinal ).ToArray();
 
-		var results = new List<(XAssetType Type, string Name)>[zones.Length];
+		var results = new List<(XAssetType Type, string Name, int Ends)>[zones.Length];
+		var sizes = new int[zones.Length];
 		var probeCounts = new int[zones.Length];
 		var errors = new ConcurrentQueue<string>();
 		using ( var limit = new SemaphoreSlim( 4 ) )
@@ -170,9 +176,11 @@ public sealed partial class Cod4Mount : BaseGameMount
 					// kept open, or the first weapon taken out would have to wait for it to be opened again
 					if ( zones[i] == MultiplayerZone )
 						lock ( _zoneLock ) CacheZone( zones[i], () => Index( zone ) );
-					var list = new List<(XAssetType, string)>();
-					foreach ( var (type, address) in zone.Loaded )
+					if ( !zone.HasDelayed && zone.AssetEnds.Count > 0 ) sizes[i] = zone.AssetEnds[^1];
+					var list = new List<(XAssetType, string, int)>();
+					for ( int at = 0; at < zone.Loaded.Count; at++ )
 					{
+						var (type, address) = zone.Loaded[at];
 						if ( type is XAssetType.RawFile or XAssetType.ClipMap or XAssetType.ClipMapPvs ) NoteProps( zone, type, address, zone.AssetName( type, address ) );
 						if ( type is not (XAssetType.XModel or XAssetType.Material or XAssetType.Image or XAssetType.LoadedSound or XAssetType.GfxWorld
 							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset) ) continue;
@@ -194,7 +202,7 @@ public sealed partial class Cod4Mount : BaseGameMount
 						if ( type == XAssetType.Weapon ) _weaponData.TryAdd( name, ZoneReader.ReadWeapon( zone, address ) );
 						NoteGoggles( zone, type, address, name );
 						if ( type == XAssetType.Image && ZoneReader.ReadImage( zone, address ) is null ) continue;
-						list.Add( (type, name) );
+						list.Add( (type, name, zone.AssetEnds[zone.LoadedIn[at]]) );
 					}
 					results[i] = list;
 				}
@@ -213,11 +221,13 @@ public sealed partial class Cod4Mount : BaseGameMount
 		for ( int i = 0; i < zones.Length; i++ )
 		{
 			if ( results[i] is null ) continue;
-			var contents = _contents[zones[i]] = new HashSet<string>( StringComparer.Ordinal );
-			foreach ( var (type, name) in results[i] )
+			var contents = _contents[zones[i]] = new Dictionary<string, int>( StringComparer.Ordinal );
+			if ( sizes[i] > 0 ) _zoneSizes[zones[i]] = sizes[i];
+			foreach ( var (type, name, ends) in results[i] )
 			{
 				var key = Key( type, name );
-				contents.Add( key );
+				// the first of a name is the one a zone is asked for
+				contents.TryAdd( key, ends );
 				if ( !_owners.TryAdd( key, zones[i] ) && type != XAssetType.GfxWorld ) continue;
 
 				switch ( type )
@@ -270,8 +280,18 @@ public sealed partial class Cod4Mount : BaseGameMount
 		MountProps( context );
 	}
 
-	Zone OpenZone( string name, string path )
+	Zone OpenZone( string name, string path, int upTo = int.MaxValue )
 	{
+		if ( upTo != int.MaxValue )
+		{
+			// should reading it in part not work out, it is read whole as it always was
+			try
+			{
+				using var part = _fs.OpenRead( path );
+				return Zone.Load( name, part, upTo );
+			}
+			catch ( ZoneException ) { }
+		}
 		using var stream = _fs.OpenRead( path );
 		return Zone.Load( name, stream );
 	}
@@ -283,7 +303,10 @@ public sealed partial class Cod4Mount : BaseGameMount
 		public Dictionary<string, uint> Assets = new( StringComparer.Ordinal );
 	}
 
-	const int ZoneCacheSize = 4;
+	/// <summary>How many zones are kept open, and how many of those read whole. One read in part holds far less.</summary>
+	const int ZoneCacheSize = 8, WholeZones = 4;
+	/// <summary>The least that is read beyond what was asked of a zone read in part.</summary>
+	const int ReadAhead = 8 << 20;
 
 	/// <summary>The zone multiplayer levels share, which also holds the weapons.</summary>
 	internal const string MultiplayerZone = "common_mp", CampaignZone = "common";
@@ -293,6 +316,8 @@ public sealed partial class Cod4Mount : BaseGameMount
 	{
 		public Lazy<LoadedZone> Zone;
 		public long LastUse;
+		/// <summary>How far into what its file unpacks to it was read, which for one read whole is as far as can be.</summary>
+		public int Covers = int.MaxValue;
 	}
 
 	readonly Dictionary<string, CachedZone> _zones = new( StringComparer.OrdinalIgnoreCase );
@@ -302,16 +327,24 @@ public sealed partial class Cod4Mount : BaseGameMount
 	/// <summary>The zone a map being loaded reads from, tried before an asset's usual owner.</summary>
 	internal volatile string PreferredZone;
 
-	/// <summary>A zone by name, opened if it isn't already. Can be called from any thread: different zones open side by side.</summary>
-	internal LoadedZone GetZone( string name )
+	/// <summary>
+	/// A zone by name, opened if it isn't already. Can be called from any thread: different zones open side by side.
+	/// <para>
+	/// Nearly all the time a zone takes to open is the unpacking of its file, and an asset needs only what comes before
+	/// its end. Given <paramref name="need"/>, how far that is, the zone may be read no further, and then has only the
+	/// assets up to there: a level's file is a hundred megabytes and more, with its models in the first tenth or so.
+	/// </para>
+	/// </summary>
+	internal LoadedZone GetZone( string name, int need = int.MaxValue )
 	{
 		CachedZone cached;
 		lock ( _zoneLock )
 		{
-			if ( !_zones.TryGetValue( name, out cached ) )
+			if ( !_zones.TryGetValue( name, out cached ) || cached.Covers < need )
 			{
 				if ( !_zoneFiles.TryGetValue( name, out var path ) ) return null;
-				cached = CacheZone( name, () => Index( OpenZone( name, path ) ) );
+				int upTo = ReadUpTo( name, need, cached?.Covers ?? 0 );
+				cached = CacheZone( name, () => Index( OpenZone( name, path, upTo ) ), upTo );
 			}
 			cached.LastUse = ++_zoneClock;
 		}
@@ -327,11 +360,30 @@ public sealed partial class Cod4Mount : BaseGameMount
 	}
 
 	/// <summary>Puts a zone in the cache in place of the one longest unused. The zone lock must be held.</summary>
-	CachedZone CacheZone( string name, Func<LoadedZone> open )
+	CachedZone CacheZone( string name, Func<LoadedZone> open, int covers = int.MaxValue )
 	{
+		_zones.Remove( name );
 		while ( _zones.Count >= ZoneCacheSize )
 			_zones.Remove( _zones.MinBy( z => z.Value.LastUse ).Key );
-		return _zones[name] = new CachedZone { Zone = new Lazy<LoadedZone>( open ), LastUse = ++_zoneClock };
+		while ( covers == int.MaxValue && _zones.Count( z => z.Value.Covers == int.MaxValue ) >= WholeZones )
+			_zones.Remove( _zones.Where( z => z.Value.Covers == int.MaxValue ).MinBy( z => z.Value.LastUse ).Key );
+		return _zones[name] = new CachedZone { Zone = new Lazy<LoadedZone>( open ), LastUse = ++_zoneClock, Covers = covers };
+	}
+
+	/// <summary>How far to read a zone that is needed as far as <paramref name="need"/> and was read as far as <paramref name="had"/>.</summary>
+	int ReadUpTo( string name, int need, int had )
+	{
+		if ( need == int.MaxValue || !_zoneSizes.TryGetValue( name, out int size ) ) return int.MaxValue;
+		// a little further than asked, since what is wanted next is often stored nearby: a car's other colours come right
+		// after it. One that still fell short is read at least twice as far, or being asked for a little more each time
+		// would read it over and over
+		long wanted = had > 0 ? Math.Max( need, had * 2L ) : need + Math.Max( need / 4, ReadAhead );
+		// it can only be read as far as the end of an asset, and the next may be the level itself, tens of megabytes on
+		long upTo = need;
+		if ( _contents.TryGetValue( name, out var contents ) )
+			foreach ( int ends in contents.Values )
+				if ( ends <= wanted && ends > upTo ) upTo = ends;
+		return upTo >= size * 3L / 4 ? int.MaxValue : (int)upTo;
 	}
 
 	static LoadedZone Index( Zone zone )
@@ -390,16 +442,43 @@ public sealed partial class Cod4Mount : BaseGameMount
 		address = 0;
 		if ( string.IsNullOrEmpty( name ) ) return false;
 		var key = Key( type, name );
-
-		string zoneName = null;
-		var preferred = PreferredZone;
-		if ( preferred is not null && _contents.TryGetValue( preferred, out var contents ) && contents.Contains( key ) ) zoneName = preferred;
-		else if ( !_owners.TryGetValue( key, out zoneName ) ) return false;
-
-		var loaded = GetZone( zoneName );
+		var loaded = ZoneWith( key );
 		if ( loaded is null || !loaded.Assets.TryGetValue( key, out address ) ) return false;
 		zone = loaded.Zone;
 		return true;
+	}
+
+	/// <summary>
+	/// The zone to read an asset from. A level being loaded comes first, then what every level shares. What only levels
+	/// hold is read from one that is open and has it, and failing that from the level whose file has it nearest its start,
+	/// read no further than the asset.
+	/// </summary>
+	LoadedZone ZoneWith( string key )
+	{
+		var preferred = PreferredZone;
+		if ( preferred is not null && _contents.TryGetValue( preferred, out var contents ) && contents.ContainsKey( key ) ) return GetZone( preferred );
+		if ( !_owners.TryGetValue( key, out var owner ) ) return null;
+		if ( Array.IndexOf( SharedZones, owner ) >= 0 ) return GetZone( owner );
+
+		lock ( _zoneLock )
+		{
+			CachedZone open = null;
+			foreach ( var (zoneName, cached) in _zones )
+			{
+				if ( !cached.Zone.IsValueCreated || !_contents.TryGetValue( zoneName, out var held ) || !held.TryGetValue( key, out int ends ) || ends > cached.Covers ) continue;
+				if ( open is null || cached.LastUse > open.LastUse ) open = cached;
+			}
+			if ( open is not null )
+			{
+				open.LastUse = ++_zoneClock;
+				return open.Zone.Value;
+			}
+		}
+
+		int need = int.MaxValue;
+		foreach ( var (zoneName, held) in _contents )
+			if ( _zoneSizes.ContainsKey( zoneName ) && held.TryGetValue( key, out int ends ) && ends < need ) (owner, need) = (zoneName, ends);
+		return GetZone( owner, need );
 	}
 
 	internal bool Has( XAssetType type, string name ) => !string.IsNullOrEmpty( name ) && _owners.ContainsKey( Key( type, name ) );
@@ -438,6 +517,7 @@ public sealed partial class Cod4Mount : BaseGameMount
 		_owners.Clear();
 		_modelFolders.Clear();
 		_contents.Clear();
+		_zoneSizes.Clear();
 		PreferredZone = null;
 
 		_loopingSounds.Clear();

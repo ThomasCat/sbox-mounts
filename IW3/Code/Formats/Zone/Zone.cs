@@ -95,7 +95,12 @@ public sealed partial class Zone
 		return header.Length >= 12 && header[..8].SequenceEqual( "IWffu100"u8 ) && BinaryPrimitives.ReadInt32LittleEndian( header[8..] ) == 5;
 	}
 
-	public static Zone Load( string name, Stream file )
+	/// <summary>
+	/// Reads a fastfile. Given <paramref name="upTo"/>, only that much of what it unpacks to is unpacked and read, which
+	/// is as far as the assets that end by there: see <see cref="AssetEnds"/>. Most of the time a fastfile takes to open
+	/// is its unpacking.
+	/// </summary>
+	public static Zone Load( string name, Stream file, int upTo = int.MaxValue )
 	{
 		Span<byte> header = stackalloc byte[12];
 		file.ReadExactly( header );
@@ -112,21 +117,32 @@ public sealed partial class Zone
 		if ( size < 0 ) throw new ZoneException( $"{name}: bad size" );
 
 		var zone = new Zone( name );
+		zone.Covers = upTo >= size ? int.MaxValue : Math.Max( upTo, 0 );
+		// what is read from the file cannot fill a block with more than was read, but for the gaps that line things up
+		long most = zone.IsWhole ? long.MaxValue : zone.Covers + zone.Covers / 4L + (1 << 20);
 		for ( int i = 0; i < BlockCount; i++ )
 		{
 			uint blockSize = BinaryPrimitives.ReadUInt32LittleEndian( xfile[(8 + i * 4)..] );
 			if ( blockSize > 0x0FFFFFFF ) throw new ZoneException( $"{name}: bad block size" );
-			zone._blocks[i] = new byte[blockSize];
+			zone._blocks[i] = new byte[i >= BlockVirtual ? Math.Min( blockSize, most ) : blockSize];
 		}
 		zone._blocks[BlockScratch] = new byte[64];
 		zone._blocks[BlockPool] = new byte[1 << 20];
 
+		if ( zone.Covers < size ) size = zone.Covers;
 		zone._src = new byte[size];
 		int read = inflate.ReadAtLeast( zone._src, size, false );
 		if ( read < size ) Array.Resize( ref zone._src, read );
 
 		zone.LoadAssetList();
-		zone.Unread = zone._src.Length - zone._srcPos;
+		if ( !zone.IsWhole )
+		{
+			// the blocks are as large as the whole file needs, which is several times what part of it filled
+			zone._blockPos[zone._block] = zone._pos;
+			for ( int i = BlockRuntime; i < BlockCount; i++ )
+				if ( zone._blockPos[i] < zone._blocks[i].Length ) Array.Resize( ref zone._blocks[i], (int)zone._blockPos[i] );
+		}
+		zone.Unread = zone.IsWhole ? zone._src.Length - zone._srcPos : 0;
 		zone._src = null;
 		return zone;
 	}
@@ -161,19 +177,38 @@ public sealed partial class Zone
 			Load( true, assets, 8 * assetCount );
 			for ( int i = 0; i < assetCount; i++ )
 			{
+				// read in part: the assets after this one are beyond what was unpacked
+				if ( !IsWhole && _srcPos >= _src.Length ) break;
 				uint asset = assets + (uint)i * 8;
 				var type = (XAssetType)I32( asset );
 				_currentAsset = i;
 				LoadAssetHeader( type, asset + 4 );
 				Assets.Add( (type, U32( asset + 4 )) );
+				AssetEnds.Add( _srcPos );
 			}
 		}
 		Pop();
 
+		HasDelayed = _delayed.Count > 0;
+		// what is put off to the end of the stream is not there when only part was unpacked
+		if ( !IsWhole && HasDelayed ) throw new ZoneException( $"{Name}: cannot be read in part" );
 		foreach ( var (addr, len) in _delayed )
 			ReadSource( addr, len );
 		_delayed.Clear();
 	}
+
+	/// <summary>How much of what the file unpacks to was read: all of it, or as far as was asked for.</summary>
+	public int Covers { get; private set; } = int.MaxValue;
+	public bool IsWhole => Covers == int.MaxValue;
+	/// <summary>
+	/// For each of <see cref="Assets"/>, how far into what the file unpacks to it ends. Reading that far is enough to have
+	/// it and everything stored within it.
+	/// </summary>
+	public List<int> AssetEnds { get; } = [];
+	/// <summary>For each of <see cref="Loaded"/>, which of <see cref="Assets"/> it was stored as or within.</summary>
+	public List<int> LoadedIn { get; } = [];
+	/// <summary>Whether some of its data is stored after all its assets, so that none can be had without reading it all.</summary>
+	public bool HasDelayed { get; private set; }
 
 	int _currentAsset;
 

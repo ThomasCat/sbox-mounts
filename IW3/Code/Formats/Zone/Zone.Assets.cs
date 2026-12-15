@@ -53,6 +53,7 @@ public sealed partial class Zone
 			W32( p, kept );
 			if ( slot != 0 ) W32( slot, kept );
 			Loaded.Add( (type, kept) );
+			LoadedIn.Add( _currentAsset );
 		}
 		else if ( value != 0 )
 		{
