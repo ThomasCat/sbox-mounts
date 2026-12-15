@@ -32,6 +32,12 @@ public sealed partial class Cod4Mount
 {
 	const string Shader = "shaders/iw3/generic.shader";
 
+	/// <summary>
+	/// Draws what a level is made of, lit by its baked light alone. It has none of the engine's lighting, which makes it a
+	/// quarter the size of <see cref="Shader"/>: a graphics driver takes seconds to make that one ready the first time it draws.
+	/// </summary>
+	const string LevelShader = "shaders/iw3/level.shader";
+
 	readonly ConcurrentDictionary<string, MaterialData> _materialData = new( StringComparer.OrdinalIgnoreCase );
 	Material _fallbackMaterial;
 
@@ -62,12 +68,16 @@ public sealed partial class Cod4Mount
 		return Material.Load( ResourcePath( "materials/" + SafeName( name ), ".vmat" ) ) ?? FallbackMaterial;
 	}
 
-	internal Material CreateMaterial( string name, string path )
+	/// <summary>
+	/// A material of the game's. <paramref name="level"/> is for a surface of a level that has baked light, which the caller
+	/// gives it: water, the unlit and a sight's dot are the engine's to draw even there.
+	/// </summary>
+	internal Material CreateMaterial( string name, string path, bool level = false )
 	{
 		var data = GetMaterialData( name );
 		if ( data is null ) return null;
 
-		var material = Material.Create( path, Shader );
+		var material = Material.Create( path, level && !data.IsWater && !data.Unlit && !data.Reflex ? LevelShader : Shader );
 		if ( data.IsWater )
 		{
 			// water's colour map is a placeholder; the game draws it from a simulated height field, which the shader

@@ -233,14 +233,13 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 			bool water = data.IsWater;
 			if ( !water && (sheet < 0 || sheet >= sheets.Count || sheets[sheet].Light is null) ) return null;
 			if ( materials.TryGetValue( (name, key), out var made ) ) return made;
-			var material = Host.CreateMaterial( name, $"cod4map/{Cod4Mount.SafeName( worldName )}/{Cod4Mount.SafeName( name )}_{sheet}_{probe}_{main}.vmat" );
+			var material = Host.CreateMaterial( name, $"cod4map/{Cod4Mount.SafeName( worldName )}/{Cod4Mount.SafeName( name )}_{sheet}_{probe}_{main}.vmat", level: true );
 			if ( material is not null )
 			{
 				if ( !water )
 				{
 					material.Set( "g_tLightmap", sheets[sheet].Light );
 					if ( sheets[sheet].Shadow is { } shadow ) material.Set( "g_tLightmapPrimary", shadow );
-					material.Set( "g_flHasLightmap", 1f );
 				}
 				// a surface's baked shadow is of one light: the sun, a lamp, or none at all
 				var lamp = lamps.GetValueOrDefault( main );
