@@ -28,7 +28,7 @@ public sealed partial class Cod4Mount
 	internal static readonly string[] ViewAnims =
 	[
 		"idle", "idle_empty", "fire", "fire_last", "rechamber", "reload", "reload_empty", "reload_start", "reload_end",
-		"raise", "raise_first", "drop", "sprint_in", "sprint_loop", "sprint_out", "melee", "melee_charge", "quick_raise",
+		"raise", "raise_first", "drop", "sprint_in", "sprint_loop", "sprint_out", "melee", "melee_charge", "quick_raise", "quick_drop",
 		"ads_up", "ads_down", "ads_fire", "ads_fire_last", "ads_rechamber", "nvg_on", "nvg_off",
 		"hold_fire", "detonate",
 	];
@@ -42,6 +42,9 @@ public sealed partial class Cod4Mount
 		"frag_grenade_mp", "smoke_grenade_mp", "flash_grenade_mp", "concussion_grenade_mp", "c4_mp", "claymore_mp",
 	};
 
+	/// <summary>Guns only in name: what the multiplayer game's scripts do damage with, such as a car blowing up.</summary>
+	static readonly HashSet<string> Stands = new( StringComparer.OrdinalIgnoreCase ) { "brick_blaster_mp", "artillery_mp", "destructible_car" };
+
 	/// <summary>
 	/// Guns that fire bullets can be used, and what is thrown. Where the single player and multiplayer games both have a weapon, the
 	/// multiplayer one is offered.
@@ -51,7 +54,7 @@ public sealed partial class Cod4Mount
 		if ( w.Thrown is not null ) { if ( !Thrown.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Thrown.Model ) ) return false; }
 		else if ( w.Kind != WeaponKind.Bullet || w.Inventory != WeaponInventory.Primary || w.ClipSize <= 0 ) return false;
 		else if ( w.Class is WeaponClass.Turret or WeaponClass.NonPlayer or WeaponClass.Item or WeaponClass.Grenade or WeaponClass.RocketLauncher ) return false;
-		if ( string.IsNullOrEmpty( w.Name ) || w.Name.StartsWith( "defaultweapon", StringComparison.OrdinalIgnoreCase ) ) return false;
+		if ( string.IsNullOrEmpty( w.Name ) || Stands.Contains( w.Name ) || w.Name.StartsWith( "defaultweapon", StringComparison.OrdinalIgnoreCase ) ) return false;
 		if ( !Has( XAssetType.XModel, w.GunModel ) || !Has( XAssetType.XModel, w.HandModel ) || !Has( XAssetType.XModel, w.WorldModel ) ) return false;
 		if ( !w.Anims.ContainsKey( "idle" ) || !w.Anims.ContainsKey( "fire" ) ) return false;
 		return w.Name.EndsWith( "_mp", StringComparison.OrdinalIgnoreCase ) || !_weaponData.ContainsKey( w.Name + "_mp" );

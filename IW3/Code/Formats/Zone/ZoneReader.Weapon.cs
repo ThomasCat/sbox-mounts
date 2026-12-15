@@ -63,7 +63,9 @@ public sealed class WeaponData
 	/// <summary>Times in seconds.</summary>
 	public float MeleeDelay, MeleeTime;
 	/// <summary>The same for a swing that lunges, and how long the gun takes to come back up after either.</summary>
-	public float MeleeChargeDelay, MeleeChargeTime, QuickRaiseTime;
+	public float MeleeChargeDelay, MeleeChargeTime, QuickRaiseTime, QuickDropTime;
+	/// <summary>For a grenade, which of the game's keys throws it: 1 for frags, 2 and 3 for the special ones.</summary>
+	public int OffhandClass;
 	/// <summary>
 	/// Putting on night vision goggles, in seconds: how long it takes, when the view has gone black, and when the goggles
 	/// come on. Then taking them off: how long it takes, when they go off, and when the view starts to come back.
@@ -143,7 +145,7 @@ public static partial class ZoneReader
 	[
 		("idle", 0x54), ("idle_empty", 0x58), ("fire", 0x5C), ("fire_last", 0x64), ("rechamber", 0x68), ("melee", 0x6C), ("melee_charge", 0x70),
 		("reload", 0x74), ("reload_empty", 0x78), ("reload_start", 0x7C), ("reload_end", 0x80), ("raise", 0x84),
-		("raise_first", 0x88), ("drop", 0x8C), ("quick_raise", 0x98), ("sprint_in", 0xA8), ("sprint_loop", 0xAC), ("sprint_out", 0xB0),
+		("raise_first", 0x88), ("drop", 0x8C), ("quick_raise", 0x98), ("quick_drop", 0x9C), ("sprint_in", 0xA8), ("sprint_loop", 0xAC), ("sprint_out", 0xB0),
 		("ads_fire", 0xC0), ("ads_fire_last", 0xC4), ("ads_rechamber", 0xC8), ("ads_up", 0xCC), ("ads_down", 0xD0), ("nvg_on", 0xB8), ("nvg_off", 0xBC),
 		("hold_fire", 0x60), ("detonate", 0xB4),
 	];
@@ -202,6 +204,8 @@ public static partial class ZoneReader
 			MeleeChargeDelay = Seconds( 0x364 ),
 			MeleeChargeTime = Seconds( 0x384 ),
 			QuickRaiseTime = Seconds( 0x3B8 ),
+			QuickDropTime = Seconds( 0x3B4 ),
+			OffhandClass = zone.I32( weapon + 0x144 ),
 			GogglesOnTime = Seconds( 0x3D4 ),
 			GogglesOnBlack = Seconds( 0x3D8 ),
 			GogglesOnPower = Seconds( 0x3DC ),

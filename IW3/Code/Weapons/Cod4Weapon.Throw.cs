@@ -49,7 +49,7 @@ public sealed partial class Cod4Weapon
 		get
 		{
 			const float depth = 14;
-			if ( !IsGrenade || Throwing ) return 0;
+			if ( !IsGrenade || Throwing || OffhandThrow ) return 0;
 			if ( Spent ) return depth * 2;
 			float time = MathF.Max( Info.Data.QuickRaiseTime, 0.1f );
 			float left = MathF.Max( _drawn / time, 1 - _raised / time );
@@ -64,6 +64,11 @@ public sealed partial class Cod4Weapon
 		else if ( !Input.Down( button ) ) _throwAsked = false;
 		if ( thrown.HasDetonator && Input.Pressed( "attack1" ) ) _detonateAsked = true;
 		else if ( !Input.Down( "attack1" ) ) _detonateAsked = false;
+
+		// thrown by its key with another weapon out, it is for that key to hold it and let it go
+		bool offhand = OffhandThrow;
+		if ( offhand ) (_throwAsked, _detonateAsked) = (_throw == ThrowStage.None, false);
+		bool held = offhand ? Input.Keyboard.Down( _offhandKey ) : Input.Down( button );
 
 		var view = ViewModel?.GetComponent<Cod4WeaponView>();
 		float now = _throwBegan;
@@ -86,10 +91,11 @@ public sealed partial class Cod4Weapon
 					view?.Play( "hold_fire" );
 					HandSound( "pin" );
 				}
+				else if ( offhand ) BackToWeapon();
 				return;
 
 			case ThrowStage.Hold:
-				if ( Cook( player, thrown ) || now < thrown.HoldTime || Input.Down( button ) ) return;
+				if ( Cook( player, thrown ) || now < thrown.HoldTime || held ) return;
 				_throwLast = Ammo1 <= 1;
 				Begin( ThrowStage.Throw );
 				if ( !(_throwLast && view?.Play( "fire_last" ) == true) ) view?.Play( "fire" );
@@ -131,6 +137,7 @@ public sealed partial class Cod4Weapon
 	{
 		_throw = ThrowStage.None;
 		if ( !IsGrenade ) return;
+		if ( OffhandThrow ) { BackToWeapon(); return; }
 		_raised = 0;
 		ViewModel?.GetComponent<Cod4WeaponView>()?.Idle();
 		if ( _throwLast && Inventory is { } inventory && inventory.GetBestItem() is { ShouldAvoid: false } best && best != this ) inventory.Switch( best );

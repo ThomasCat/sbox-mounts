@@ -390,13 +390,14 @@ public sealed class Cod4Fx : Component
 		}
 
 		float end = MathF.Min( now, p.Born + p.Life );
+		var begun = p.Position;
 
 		// steps of at most 50 milliseconds, as the game takes when it runs an element on
 		float from = MathF.Max( p.Time, p.Born );
 		bool relative = (elem.Flags & FxElemData.RunMask) is FxElemData.RunRelativeToEffect or FxElemData.RunRelativeToOffset;
 		bool physics = (elem.Flags & FxElemData.ModelPhysics) != 0 && elem.Type == FxElemType.Model;
 		bool gravity = (elem.Flags & FxElemData.Gravity) != 0;
-		var start = p.Position;
+		bool collides = (elem.Flags & FxElemData.UseCollision) != 0 && !physics;
 		while ( from < end - 0.0001f )
 		{
 			float dt = MathF.Min( end - from, 0.05f );
@@ -410,15 +411,19 @@ public sealed class Cod4Fx : Component
 			{
 				Physics( p, dt, f );
 			}
-			else
+			else if ( !p.Resting )
 			{
+				var before = p.World;
+				var own = p.Local;
 				if ( (elem.Flags & FxElemData.LocalVelocity) != 0 ) p.Local += Sample( elem.Velocity, f, p.VelocityRandom, false ) * (dt * 1000);
 				if ( (elem.Flags & FxElemData.WorldVelocity) != 0 ) p.World += Sample( elem.Velocity, f, p.Random3, true ) * (dt * 1000);
 				if ( gravity )
 				{
 					p.Fall.z -= elem.GravityScale.Pick( p.R5 ) * 800 * dt;
-					p.World += p.Fall * dt;
 				}
+				p.World += p.Fall * dt;
+				if ( collides ) Collide( p, own, before, dt, f );
+				if ( p.Dead ) return;
 			}
 			p.Turned += p.Spin * dt;
 			from += dt;
@@ -441,25 +446,15 @@ public sealed class Cod4Fx : Component
 			p.Previous = p.Position;
 			// local motion goes by the effect's axes; the element's own angles only turn what it shows
 			p.Position = origin + frame.Rotation * p.Local + p.World;
-
-			// elements that collide stop on what they reach, or die there, as rain does on a roof
-			if ( (elem.Flags & FxElemData.UseCollision) != 0 && p.Position != start )
-			{
-				var tr = Scene.Trace.Ray( start, p.Position ).WithoutTags( "player", "trigger", "debris" ).Run();
-				if ( tr.Hit && !tr.StartedSolid )
-				{
-					if ( !string.IsNullOrEmpty( elem.OnImpact ) && Cod4Weapon.ContentMount?.GetEffect( elem.OnImpact ) is { } impact ) Start( impact, new Transform( tr.HitPosition, Rotation.LookAt( tr.Normal ) ) );
-					if ( (elem.Flags & FxElemData.DieOnTouch) != 0 ) p.Dead = true;
-					else { p.World += tr.HitPosition - p.Position; p.Position = tr.HitPosition; }
-				}
-			}
+			// the way it goes by its own numbers, not by how far it came since the last frame: one that has only just
+			// spawned has come no way at all, and a claymore's beams then pointed backwards for a frame in every few
+			p.Velocity = p.Resting ? Vector3.Zero : VelocityOf( p, frame, (end - p.Born) / p.Life );
 		}
-		if ( Time.Delta > 0 ) p.Velocity = (p.Position - start) / MathF.Max( Time.Delta, 0.001f );
 
 		// effects left along the way, and one where it dies
 		if ( !string.IsNullOrEmpty( elem.Emitted ) && p.NextEmit > 0 )
 		{
-			p.Travelled += p.Position.Distance( start );
+			p.Travelled += p.Position.Distance( begun );
 			while ( p.Travelled >= p.NextEmit )
 			{
 				p.Travelled -= p.NextEmit;
@@ -475,6 +470,50 @@ public sealed class Cod4Fx : Component
 		}
 
 		UpdateObjects( p, now );
+	}
+
+	/// <summary>How fast an element moves, in units a second: by its own motion, and by its fall and what it has bounced off.</summary>
+	static Vector3 VelocityOf( Particle p, Transform frame, float f )
+	{
+		var velocity = p.Fall;
+		if ( (p.Elem.Flags & FxElemData.LocalVelocity) != 0 ) velocity += frame.Rotation * Sample( p.Elem.Velocity, f, p.VelocityRandom, false ) * 1000;
+		if ( (p.Elem.Flags & FxElemData.WorldVelocity) != 0 ) velocity += Sample( p.Elem.Velocity, f, p.Random3, true ) * 1000;
+		return velocity;
+	}
+
+	/// <summary>Slower than this on ground no steeper than the game lets things lie on, an element that collides has come to rest.</summary>
+	const float RestSpeed = 20, RestSlope = 0.7f;
+
+	/// <summary>
+	/// An element that collides (FX_UpdateElementPosition_CollidingStep) dies on what it strikes, as rain does on a roof,
+	/// or bounces off it with a share of its speed until it lies still. The effect it has for striking something plays for
+	/// each real knock and not for lying there: a spent stun grenade's is the best part of a minute of smoke.
+	/// </summary>
+	void Collide( Particle p, Vector3 localBefore, Vector3 worldBefore, float dt, float f )
+	{
+		var elem = p.Elem;
+		bool relative = (elem.Flags & FxElemData.RunMask) is FxElemData.RunRelativeToEffect or FxElemData.RunRelativeToOffset;
+		var frame = relative ? p.Owner.CurrentFrame : p.SpawnFrame ??= p.Owner.Frame;
+		var origin = frame.Position + frame.Rotation * p.SpawnOffset;
+		var from = origin + frame.Rotation * localBefore + worldBefore;
+		var to = origin + frame.Rotation * p.Local + p.World;
+		if ( from == to ) return;
+		var tr = Scene.Trace.Ray( from, to ).WithoutTags( "player", "trigger", "debris" ).Run();
+		if ( !tr.Hit || tr.StartedSolid ) return;
+
+		var velocity = VelocityOf( p, frame, f );
+		// clear of the surface, or the next step would start in it and go through
+		p.World += tr.HitPosition + tr.Normal * 0.1f - to;
+		p.Position = tr.HitPosition;
+		bool dies = (elem.Flags & FxElemData.DieOnTouch) != 0;
+		if ( (dies || velocity.Length > RestSpeed) && !string.IsNullOrEmpty( elem.OnImpact ) && Cod4Weapon.ContentMount?.GetEffect( elem.OnImpact ) is { } impact )
+			Start( impact, new Transform( tr.HitPosition, Rotation.LookAt( tr.Normal ) ) );
+		if ( dies ) { p.Dead = true; return; }
+
+		var kept = velocity * elem.Bounce.Pick( p.R4 );
+		var after = kept - tr.Normal * (2 * kept.Dot( tr.Normal ));
+		p.Fall += after - velocity;
+		if ( after.Length < RestSpeed && tr.Normal.z > RestSlope ) { p.Resting = true; p.Fall = 0; }
 	}
 
 	/// <summary>Thrown models smaller than this (shells, splinters) only bounce as points, being too small for physics.</summary>

@@ -104,6 +104,7 @@ public sealed partial class Cod4Weapon : PlayerController.IEvents
 		_lastHealth = 0;
 		_drawn = DeployTime;
 		base.OnEquipped();
+		QuickEquip();
 	}
 
 	bool CrosshairKnifed => Busy && _knifing;

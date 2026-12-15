@@ -625,6 +625,7 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 			"melee" => data.MeleeTime,
 			"melee_charge" => data.MeleeChargeTime,
 			"quick_raise" => data.QuickRaiseTime,
+			"quick_drop" => data.QuickDropTime,
 			"hold_fire" => data.Thrown?.HoldTime ?? 0,
 			_ => 0,
 		};
@@ -644,6 +645,8 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 
 	public override void OnDeploy()
 	{
+		if ( Weapon.IsValid() && Weapon.OffhandThrow ) { Idle(); return; }
+		if ( Weapon.IsValid() && Weapon.TakenBack && Play( "quick_raise" ) ) return;
 		if ( !Play( "raise" ) ) Idle();
 		Weapon?.PlayRole( "raise" );
 	}
@@ -726,7 +729,7 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 			}
 			else if ( _next is not null && Play( _next ) ) { }
 			// the pin is out, and the arm stays back until it is let go
-			else if ( _role == "hold_fire" || Weapon.Throwing && _role is "fire" or "fire_last" or "detonate" ) _time = _duration;
+			else if ( _role is "hold_fire" or "quick_drop" || Weapon.Throwing && _role is "fire" or "fire_last" or "detonate" ) _time = _duration;
 			else if ( Weapon.IsReloading && _role is "reload_start" or "reload" ) _time = _duration;
 			else Idle();
 		}
