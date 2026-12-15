@@ -21,7 +21,7 @@ public sealed partial class Cod4Weapon : IScenePhysicsEvents
 	// whether it is the knife that has them
 	bool _knifing;
 
-	internal bool Busy => _handsFree > 0;
+	internal bool Busy => _handsFree > 0 || _throw != ThrowStage.None;
 
 	internal static bool KeyPressed( string key ) => !string.IsNullOrWhiteSpace( key ) && Input.Keyboard.Pressed( key.Trim() );
 
@@ -39,6 +39,7 @@ public sealed partial class Cod4Weapon : IScenePhysicsEvents
 			Stab( player, info.Data );
 		}
 		if ( _knifeLands is not null ) TurnToTarget( player );
+		if ( info.Data.Thrown is { } thrown ) WorkThrow( player, info, thrown );
 		if ( KeyPressed( MeleeKey ) ) Melee( player, info );
 		else if ( KeyPressed( NightVisionKey ) ) ToggleGoggles( player, info );
 	}
@@ -48,6 +49,7 @@ public sealed partial class Cod4Weapon : IScenePhysicsEvents
 		_knifeLands = null;
 		_lungeSpeed = 0;
 		_handsFree = 0;
+		StopThrow();
 		base.OnHolstered();
 	}
 
@@ -72,6 +74,7 @@ public sealed partial class Cod4Weapon : IScenePhysicsEvents
 		var data = info.Data;
 		if ( Busy || NextPrimaryFire > 0 || _burstLeft > 0 || data.MeleeDamage <= 0 || data.MeleeTime <= 0 ) return;
 		if ( Aim > 0 && data.AimOverlayed ) return;
+		if ( !info.Durations.ContainsKey( "melee" ) ) return;
 		if ( IsReloading ) CancelReload();
 
 		bool charge = Lunge( player ) && data.MeleeChargeTime > 0 && info.Durations.ContainsKey( "melee_charge" );
@@ -97,7 +100,7 @@ public sealed partial class Cod4Weapon : IScenePhysicsEvents
 	}
 
 	/// <summary>Whether a hit is on someone, or on a body left behind.</summary>
-	static bool IsFlesh( in SceneTraceResult tr )
+	internal static bool IsFlesh( in SceneTraceResult tr )
 	{
 		if ( tr.GameObject.IsValid()
 			&& (tr.GameObject.GetComponentInParent<PlayerController>().IsValid() || tr.GameObject.GetComponentInParent<Sandbox.Npcs.BaseNpc>().IsValid()) ) return true;

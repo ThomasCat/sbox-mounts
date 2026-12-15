@@ -52,6 +52,10 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 		if ( bones.Count > 255 ) return null;
 		foreach ( var bone in bones ) bone.Local = bone.Parent >= 0 ? bones[bone.Parent].World.ToLocal( bone.World ) : bone.World;
 
+		// a grenade is gone from the hand once it has been thrown
+		float left = weapon is { Thrown: { } thrown, Inventory: WeaponInventory.Offhand } ? thrown.Delay : float.MaxValue;
+		var held = gun.Bones.Select( b => b.Name ).ToHashSet();
+
 		foreach ( var surface in hands.Surfaces ) surface.BoneIndices ??= new byte[surface.VertexCount * 4];
 
 		var builder = Model.Builder.WithName( Path );
@@ -69,7 +73,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 			var away = new HashSet<string>( hidden, StringComparer.OrdinalIgnoreCase );
 			if ( role is not ("melee" or "melee_charge") ) away.UnionWith( knife );
 			// once over the eyes the goggles are looked through, behind a view gone black, and are not seen again until it is back
-			Bake( builder, role, anim, bones, null, ( bone, time ) => away.Contains( bone ) || goggles.Contains( bone ) && role switch
+			Bake( builder, role, anim, bones, null, ( bone, time ) => away.Contains( bone ) || role == "fire" && time >= left && held.Contains( bone ) || goggles.Contains( bone ) && role switch
 			{
 				"nvg_on" => time > weapon.GogglesOnBlack,
 				"nvg_off" => time < weapon.GogglesOffBlack,

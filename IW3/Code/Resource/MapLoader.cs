@@ -290,12 +290,12 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 	/// </summary>
 	void BuildCollision( ClipMapData clip, WorldData world, Dictionary<int, Vector3> brushModels )
 	{
-		var sets = new Dictionary<(CollisionKind Kind, string Surface, bool Models), CollisionSet>();
+		var sets = new Dictionary<(CollisionKind Kind, int Surface, bool Models), CollisionSet>();
 		GameObject ladders = null;
 		CollisionSet Set( CollisionKind kind, int surface, bool models = false )
 		{
 			// only what stops shots needs to know what it is made of
-			var key = (kind, kind == CollisionKind.PlayerClip ? "default" : ModelBuild.SurfaceName( surface ), models);
+			var key = (kind, kind == CollisionKind.PlayerClip ? 0 : Math.Clamp( surface, 0, Contents.SurfaceTypes.Length - 1 ), models);
 			return sets.TryGetValue( key, out var set ) ? set : sets[key] = new CollisionSet();
 		}
 
@@ -354,11 +354,12 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 			}
 		}
 
-		foreach ( var ((kind, surface, ofModels), set) in sets )
+		foreach ( var ((kind, type, ofModels), set) in sets )
 		{
+			var surface = Contents.SurfaceTypes[type];
 			if ( set.Hulls.Count == 0 && set.Indices.Count < 3 ) continue;
 			var name = (ofModels ? "models_" : "") + kind.ToString().ToLowerInvariant();
-			var builder = Model.Builder.WithName( $"cod4map/{Cod4Mount.SafeName( worldName )}_{name}_{surface}" ).WithSurface( surface );
+			var builder = Model.Builder.WithName( $"cod4map/{Cod4Mount.SafeName( worldName )}_{name}_{surface}" ).WithSurface( ModelBuild.SurfaceName( type ) );
 			foreach ( var hull in set.Hulls ) builder.AddCollisionHull( hull );
 			if ( set.Indices.Count >= 3 ) builder.AddCollisionMesh( set.Vertices, set.Indices );
 
@@ -368,6 +369,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Cod4Mo
 				go.Tags.Add( "playerclip" );
 				go.AddComponent<Cod4PlayerClip>();
 			}
+			else go.AddComponent<Cod4Surface>().Type = type;
 			if ( kind == CollisionKind.ShotClip ) go.Tags.Add( "bulletclip" );
 			if ( ofModels || kind == CollisionKind.ShotClip ) go.Tags.Add( Cod4MapCollision.ModelTag );
 			var collider = go.AddComponent<ModelCollider>();

@@ -107,10 +107,15 @@ public sealed partial class Cod4Weapon
 	{
 		base.OnFixedUpdate();
 		MoveLunge();
+		StandStill();
 	}
 
 	// the controller may read the player's input after the weapon has had its turn
-	void IScenePhysicsEvents.PrePhysicsStep() => MoveLunge();
+	void IScenePhysicsEvents.PrePhysicsStep()
+	{
+		MoveLunge();
+		StandStill();
+	}
 
 	/// <summary>
 	/// Carries the player along in the lunge, whatever they press. It is asked for as their own movement too, or the

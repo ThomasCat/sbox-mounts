@@ -5,8 +5,45 @@ public enum WeaponClass { Rifle, MachineGun, Smg, Spread, Pistol, Grenade, Rocke
 public enum WeaponInventory { Primary, Offhand, Item, AltMode }
 public enum WeaponFire { FullAuto, SingleShot, Burst2, Burst3, Burst4 }
 
+/// <summary>What a thrown weapon does when its time is up.</summary>
+public enum BlastKind { Grenade, Rocket, Flashbang, None, Dud, Smoke, Heavy }
+/// <summary>What a thrown weapon stays on: nothing, anything, the ground, or the ground facing the way it was thrown.</summary>
+public enum Stickiness { None, All, Ground, GroundWithYaw }
+
+/// <summary>How a grenade or an explosive charge is thrown, flies and goes off. Times in seconds, angles in degrees.</summary>
+public sealed class ThrowData
+{
+	public string Model;
+	/// <summary>How long the pin takes, how long after letting go it leaves the hand, and how long the throw takes.</summary>
+	public float HoldTime, Delay, Time;
+	/// <summary>How long it lasts, whether that runs out in the hand too, and whether it goes on running once it lies still.</summary>
+	public float Fuse;
+	public bool CooksOff, Timed;
+	/// <summary>Set off by its thrower: how long after the trigger is pulled, and how long that takes.</summary>
+	public bool HasDetonator;
+	public float DetonateDelay, DetonateTime;
+	/// <summary>How fast it is thrown: the way the thrower looks, straight up, and level.</summary>
+	public float Speed, SpeedUp, SpeedForward;
+	/// <summary>Whether it turns over as it flies, and whether its thrower cannot move while throwing it.</summary>
+	public bool Tumbles, HoldsStill;
+	public Stickiness Sticks;
+	/// <summary>The damage of its blast in the middle and at its radius, and the radius a flash is at its full within.</summary>
+	public int InnerDamage, OuterDamage, Radius, RadiusMin;
+	/// <summary>How far off straight ahead its blast reaches.</summary>
+	public float ConeAngle;
+	public BlastKind Blast;
+	/// <summary>Which row of the game's effects for each surface it uses, or -1 for none.</summary>
+	public int ImpactRow;
+	public string BlastEffect, BlastSound;
+	/// <summary>For each surface, the share of its speed it keeps sliding along it and striking it square, and the sound.</summary>
+	public float[] BounceAlong = new float[29], BounceInto = new float[29];
+	public string[] BounceSounds = new string[29];
+}
+
 public sealed class WeaponData
 {
+	/// <summary>Set for a weapon that is thrown.</summary>
+	public ThrowData Thrown;
 	public string Name, DisplayName, GunModel, HandModel, WorldModel, AmmoName, ClipName, HudIcon, KillIcon, ProjectileModel, KnifeModel;
 	/// <summary>Effects played at the muzzle and the ejection port when firing, seen in first person and by others.</summary>
 	public string ViewFlash, WorldFlash, ViewShell, WorldShell, ViewLastShell, WorldLastShell;
@@ -55,6 +92,8 @@ public sealed class WeaponData
 	public float AimOverlayWidth, AimOverlayHeight;
 	/// <summary>The image of a cross hair side mark, drawn upright for the top one and turned for the rest.</summary>
 	public string ReticleSide;
+	/// <summary>The image in the middle of the cross hair.</summary>
+	public string ReticleCenter;
 	/// <summary>How far the side marks are drawn back toward the middle, as a share of their size.</summary>
 	public float ReticleSidePos;
 	/// <summary>The share of the raise to the sights over which the cross hair shrinks to half.</summary>
@@ -106,6 +145,7 @@ public static partial class ZoneReader
 		("reload", 0x74), ("reload_empty", 0x78), ("reload_start", 0x7C), ("reload_end", 0x80), ("raise", 0x84),
 		("raise_first", 0x88), ("drop", 0x8C), ("quick_raise", 0x98), ("sprint_in", 0xA8), ("sprint_loop", 0xAC), ("sprint_out", 0xB0),
 		("ads_fire", 0xC0), ("ads_fire_last", 0xC4), ("ads_rechamber", 0xC8), ("ads_up", 0xCC), ("ads_down", 0xD0), ("nvg_on", 0xB8), ("nvg_off", 0xBC),
+		("hold_fire", 0x60), ("detonate", 0xB4),
 	];
 
 	static readonly (string Name, uint Offset)[] WeaponSounds =
@@ -113,6 +153,7 @@ public static partial class ZoneReader
 		("pickup", 0x158), ("fire", 0x174), ("fire_world", 0x170), ("fire_loop", 0x17C), ("fire_stop", 0x184), ("fire_empty", 0x194),
 		("reload", 0x1B4), ("raise", 0x1F4), ("raise_first", 0x1FC), ("melee", 0x19C), ("melee_world", 0x198),
 		("nvg_on", 0x1DC), ("nvg_on_world", 0x1D8), ("nvg_off", 0x1E4), ("nvg_off_world", 0x1E0),
+		("pin", 0x16C), ("pin_world", 0x168), ("detonate", 0x1D4), ("detonate_world", 0x1D0),
 	];
 
 	/// <summary>WeaponDef (0x878): strings, models and sound names by pointer, then settings. Times are milliseconds.</summary>
@@ -204,10 +245,11 @@ public static partial class ZoneReader
 			data.AimKick[i] = zone.F32( weapon + 0x700 + i * 4 );
 			data.HipKick[i] = zone.F32( weapon + 0x748 + i * 4 );
 		}
-		data.ReticleCenterSize = zone.I32( weapon + 0x224 );
 		data.ReticleSideSize = zone.I32( weapon + 0x228 );
 		data.ReticleMinOffset = zone.I32( weapon + 0x22C );
 		data.ReticleSide = Asset( XAssetType.Material, 0x220 );
+		data.ReticleCenter = Asset( XAssetType.Material, 0x21C );
+		data.ReticleCenterSize = zone.I32( weapon + 0x224 );
 		data.ReticleSidePos = zone.F32( weapon + 0x480 );
 		data.AimCrosshairInFrac = zone.F32( weapon + 0x6D0 );
 		data.HasAim = zone.I32( weapon + 0x4EC ) != 0;
@@ -253,13 +295,56 @@ public static partial class ZoneReader
 		}
 
 		// a sound is a pointer to the pointer to its alias name
-		foreach ( var (name, offset) in WeaponSounds )
+		string SoundAt( uint at )
 		{
-			uint stub = zone.U32( weapon + offset );
-			if ( !zone.IsValid( stub, 4 ) ) continue;
+			uint stub = zone.U32( at );
+			if ( !zone.IsValid( stub, 4 ) ) return null;
 			uint text = zone.U32( stub );
 			var alias = zone.IsValid( text ) ? zone.String( text ) : null;
-			if ( !string.IsNullOrEmpty( alias ) ) data.Sounds[name] = alias;
+			return string.IsNullOrEmpty( alias ) ? null : alias;
+		}
+		foreach ( var (name, offset) in WeaponSounds )
+			if ( SoundAt( weapon + offset ) is { } alias ) data.Sounds[name] = alias;
+
+		if ( data.Kind == WeaponKind.Grenade )
+		{
+			var thrown = data.Thrown = new ThrowData
+			{
+				Model = data.ProjectileModel,
+				Delay = Seconds( 0x35C ),
+				DetonateDelay = Seconds( 0x368 ),
+				Time = Seconds( 0x36C ),
+				HoldTime = Seconds( 0x378 ),
+				DetonateTime = Seconds( 0x37C ),
+				Fuse = Seconds( 0x3EC ),
+				CooksOff = zone.I32( weapon + 0x4FC ) != 0,
+				Radius = zone.I32( weapon + 0x554 ),
+				RadiusMin = zone.I32( weapon + 0x558 ),
+				InnerDamage = zone.I32( weapon + 0x55C ),
+				OuterDamage = zone.I32( weapon + 0x560 ),
+				ConeAngle = zone.F32( weapon + 0x564 ),
+				Speed = zone.I32( weapon + 0x568 ),
+				SpeedUp = zone.I32( weapon + 0x56C ),
+				SpeedForward = zone.I32( weapon + 0x570 ),
+				Blast = Enum<BlastKind>( 0x588, 7 ),
+				BlastEffect = Asset( XAssetType.Fx, 0x58C ),
+				BlastSound = SoundAt( weapon + 0x598 ),
+				Sticks = Enum<Stickiness>( 0x5A4, 4 ),
+				HasDetonator = zone.I32( weapon + 0x5A8 ) != 0,
+				Timed = zone.I32( weapon + 0x5AC ) != 0,
+				Tumbles = zone.I32( weapon + 0x5B0 ) != 0,
+				HoldsStill = zone.I32( weapon + 0x5B8 ) != 0,
+				// the game's table of effects goes by the weapon's kind of impact
+				ImpactRow = zone.I32( weapon + 0x138 ) switch { 5 => 8, 6 => 9, 7 => 10, 8 => 11, _ => -1 },
+			};
+			uint bounce = zone.U32( weapon + 0x208 );
+			bool heard = zone.IsValid( bounce, 29 * 4 );
+			for ( uint i = 0; i < 29; i++ )
+			{
+				thrown.BounceAlong[i] = zone.F32( weapon + 0x5C0 + i * 4 );
+				thrown.BounceInto[i] = zone.F32( weapon + 0x634 + i * 4 );
+				if ( heard ) thrown.BounceSounds[i] = SoundAt( bounce + i * 4 );
+			}
 		}
 
 		// multiplayer's weapons were left without goggles: they get what every campaign weapon has
@@ -283,6 +368,23 @@ public static partial class ZoneReader
 			if ( !string.IsNullOrEmpty( note ) && !string.IsNullOrEmpty( sound ) ) data.NoteSounds[note] = sound;
 		}
 		return data;
+	}
+
+	/// <summary>
+	/// The game's effects for something striking or going off at a surface: 12 rows by kind of impact, each with an effect
+	/// for the 29 surfaces and then four for bodies.
+	/// </summary>
+	public static string[][] ReadImpacts( Zone zone )
+	{
+		foreach ( var (type, table) in zone.Loaded )
+		{
+			if ( type != XAssetType.ImpactFx ) continue;
+			uint entries = zone.U32( table + 4 );
+			if ( !zone.IsValid( entries, 12 * 33 * 4 ) ) continue;
+			return Enumerable.Range( 0, 12 ).Select( row => Enumerable.Range( 0, 33 ).Select( i =>
+				NameOf( zone, XAssetType.Fx, zone.U32( entries + (uint)(row * 33 + i) * 4 ) )?.TrimStart( ',' ) ).ToArray() ).ToArray();
+		}
+		return null;
 	}
 
 	/// <summary>

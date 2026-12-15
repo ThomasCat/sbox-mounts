@@ -30,16 +30,27 @@ public sealed partial class Cod4Mount
 		"idle", "idle_empty", "fire", "fire_last", "rechamber", "reload", "reload_empty", "reload_start", "reload_end",
 		"raise", "raise_first", "drop", "sprint_in", "sprint_loop", "sprint_out", "melee", "melee_charge", "quick_raise",
 		"ads_up", "ads_down", "ads_fire", "ads_fire_last", "ads_rechamber", "nvg_on", "nvg_off",
+		"hold_fire", "detonate",
 	];
 
 	/// <summary>
-	/// Guns that fire bullets can be used. Where the single player and multiplayer games both have a weapon, the
+	/// What the multiplayer game has to throw by hand. Its other weapons of the kind are for calling things in and for its
+	/// objectives.
+	/// </summary>
+	static readonly HashSet<string> Thrown = new( StringComparer.OrdinalIgnoreCase )
+	{
+		"frag_grenade_mp", "smoke_grenade_mp", "flash_grenade_mp", "concussion_grenade_mp", "c4_mp", "claymore_mp",
+	};
+
+	/// <summary>
+	/// Guns that fire bullets can be used, and what is thrown. Where the single player and multiplayer games both have a weapon, the
 	/// multiplayer one is offered.
 	/// </summary>
 	bool IsUsable( WeaponData w )
 	{
-		if ( w.Kind != WeaponKind.Bullet || w.Inventory != WeaponInventory.Primary || w.ClipSize <= 0 ) return false;
-		if ( w.Class is WeaponClass.Turret or WeaponClass.NonPlayer or WeaponClass.Item or WeaponClass.Grenade or WeaponClass.RocketLauncher ) return false;
+		if ( w.Thrown is not null ) { if ( !Thrown.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Thrown.Model ) ) return false; }
+		else if ( w.Kind != WeaponKind.Bullet || w.Inventory != WeaponInventory.Primary || w.ClipSize <= 0 ) return false;
+		else if ( w.Class is WeaponClass.Turret or WeaponClass.NonPlayer or WeaponClass.Item or WeaponClass.Grenade or WeaponClass.RocketLauncher ) return false;
 		if ( string.IsNullOrEmpty( w.Name ) || w.Name.StartsWith( "defaultweapon", StringComparison.OrdinalIgnoreCase ) ) return false;
 		if ( !Has( XAssetType.XModel, w.GunModel ) || !Has( XAssetType.XModel, w.HandModel ) || !Has( XAssetType.XModel, w.WorldModel ) ) return false;
 		if ( !w.Anims.ContainsKey( "idle" ) || !w.Anims.ContainsKey( "fire" ) ) return false;
@@ -71,7 +82,7 @@ public sealed partial class Cod4Mount
 
 			var ident = AmmoIdent( w.AmmoName );
 			int max = Math.Max( w.MaxAmmo, ammo.TryGetValue( ident, out var known ) ? known.Max : 0 );
-			ammo[ident] = (w.AmmoName ?? "Bullets", max);
+			ammo[ident] = (w.Thrown is null ? w.AmmoName ?? "Bullets" : WeaponTitle( w ), max);
 		}
 		foreach ( var (ident, (title, max)) in ammo )
 			context.Add( ResourceType.GameResource, $"ammo/{ident}.ammo", new AmmoLoader( title, max ) );
@@ -194,7 +205,7 @@ sealed class WeaponPickupLoader( string weaponName ) : ResourceLoader<Cod4Mount>
 
 			var bounds = renderer.Model.Bounds;
 			var hull = root.AddComponent<BoxCollider>();
-			hull.Scale = bounds.Size;
+			hull.Scale = bounds.Size.ComponentMax( new Vector3( 2 ) );
 			hull.Center = bounds.Center;
 			root.AddComponent<Rigidbody>();
 		}

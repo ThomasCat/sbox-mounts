@@ -32,6 +32,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 			WeaponClass.Smg => (2, WeaponHolds.Smg),
 			WeaponClass.Spread => (3, WeaponHolds.Shotgun),
 			WeaponClass.MachineGun => (4, WeaponHolds.Rifle),
+			WeaponClass.Grenade => (5, w.Inventory == WeaponInventory.Offhand ? WeaponHolds.Throwable : WeaponHolds.Item),
 			_ => (3, WeaponHolds.Rifle),
 		};
 
@@ -39,6 +40,8 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		ClipMaxSize = w.ClipSize;
 		StartingAmmo = Math.Max( 0, w.StartAmmo );
 		PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( mount.ResourcePath( Cod4Mount.AmmoPath( w.AmmoName ), "" ) );
+
+		if ( w.Thrown is not null ) { SetupThrown( w ); return; }
 
 		// a bolt or pump is worked between shots
 		PrimaryDelay = Math.Max( 0.05f, w.FireTime );
@@ -73,6 +76,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		await base.OnLoad();
 		if ( ContentMount is null ) await Sandbox.Mounting.Directory.Mount( MountName );
 		if ( !IsValid || ContentMount is not { } mount || Info is not { } info ) return;
+		if ( info.Data.Thrown is not null ) mount.ReadyThrown( info.Data.Thrown );
 		PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( mount.ResourcePath( Cod4Mount.AmmoPath( info.Data.AmmoName ), "" ) );
 		if ( DisplayIcon is not { IsError: false } ) DisplayIcon = mount.WeaponIcon( info.Data );
 	}
@@ -82,6 +86,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		base.OnUpdate();
 		AddReloadAmmo();
 		if ( GetComponent<ModelRenderer>( true ) is { } loose ) loose.Enabled = !IsHeld;
+		ShowThrown();
 		UpdateAim();
 	}
 
@@ -115,7 +120,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		bool held = IsHeld && IsActive && ViewModel.IsValid() && Holder is PlayerController;
 		UpdateSprint( held );
 		if ( !IsHeld || !IsActive || IsReloading || Sprinting || Clip1 <= 0 ) _burstLeft = 0;
-		Aiming = held && !IsReloading && !Sprinting && !Busy && (Input.Down( "attack2" ) || ForceAim);
+		Aiming = held && info.Data.Thrown is null && !IsReloading && !Sprinting && !Busy && (Input.Down( "attack2" ) || ForceAim);
 
 		float time = Aiming ? info.Data.AimInTime : info.Data.AimOutTime;
 		Aim = Aim.Approach( Aiming ? 1 : 0, Time.Delta / MathF.Max( time, 0.05f ) );
@@ -161,7 +166,8 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 			_sprintRecovered = Info?.Durations.GetValueOrDefault( "sprint_out" ) ?? 0;
 	}
 
-	public override bool CanPrimaryAttack() => !Sprinting && !Busy && _sprintRecovered && base.CanPrimaryAttack();
+	// what is thrown works the trigger itself
+	public override bool CanPrimaryAttack() => Info?.Data.Thrown is null && !Sprinting && !Busy && _sprintRecovered && base.CanPrimaryAttack();
 
 	/// <summary>How long after a burst the gun will not fire, as the game's player_burstFireCooldown.</summary>
 	const float BurstCooldown = 0.2f;
@@ -171,7 +177,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 	int BurstSize => Info?.Data.Fire switch { WeaponFire.Burst2 => 2, WeaponFire.Burst3 => 3, WeaponFire.Burst4 => 4, _ => 1 };
 
 	// a burst once begun is fired to its end whether or not the trigger is held; the next needs the trigger pulled afresh
-	protected override bool WantsPrimaryAttack() => _burstLeft > 0 || base.WantsPrimaryAttack();
+	protected override bool WantsPrimaryAttack() => Info?.Data.Thrown is null && (_burstLeft > 0 || base.WantsPrimaryAttack());
 
 	void CountBurst()
 	{
@@ -331,7 +337,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		// the animation turns the view against the gun, so the gun stays where it was
 		var steady = new Transform( view.Position, view.Rotation * _sway.Inverse );
 		// the game's lag, drift and bob of the gun in the hands
-		var moved = new Transform( _motion.GunOffset, _motion.GunAngles.ToRotation() );
+		var moved = new Transform( _motion.GunOffset + Vector3.Down * Lowered, _motion.GunAngles.ToRotation() );
 		ViewModel.WorldTransform = steady.ToWorld( moved ).ToWorld( raised );
 	}
 
@@ -342,6 +348,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 	/// </summary>
 	void DrawCrosshair( WeaponData data )
 	{
+		if ( data.Thrown is not null ) { DrawThrowMark( data ); return; }
 		if ( !Scene.Camera.IsValid() || Aim >= 1 || data.ReticleSideSize <= 0 || CrosshairAway ) return;
 		var marks = SideMarks( data.ReticleSide );
 		var screen = Scene.Camera.ScreenRect.Size;
@@ -569,7 +576,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 
 		var go = new GameObject( HolderRenderer.GetBoneObject( HoldBone ) ?? GameObject, true, DisplayName );
 		go.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
-		go.LocalPosition = -WorldGrip;
+		go.LocalPosition = info.Data.Thrown is null ? -WorldGrip : -model.Bounds.Center;
 		go.AddComponent<SkinnedModelRenderer>().Model = model;
 		WorldModel = go;
 	}
@@ -618,6 +625,7 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 			"melee" => data.MeleeTime,
 			"melee_charge" => data.MeleeChargeTime,
 			"quick_raise" => data.QuickRaiseTime,
+			"hold_fire" => data.Thrown?.HoldTime ?? 0,
 			_ => 0,
 		};
 		_rate = time > 0 ? _duration / time : 1;
@@ -629,9 +637,9 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 		return true;
 	}
 
-	void Idle()
+	internal void Idle()
 	{
-		if ( !(Weapon.IsValid() && Weapon.Clip1 == 0 && Play( "idle_empty" )) ) Play( "idle" );
+		if ( !(Weapon.IsValid() && Weapon.Spent && Play( "idle_empty" )) ) Play( "idle" );
 	}
 
 	public override void OnDeploy()
@@ -717,6 +725,8 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 				_note = 0;
 			}
 			else if ( _next is not null && Play( _next ) ) { }
+			// the pin is out, and the arm stays back until it is let go
+			else if ( _role == "hold_fire" || Weapon.Throwing && _role is "fire" or "fire_last" or "detonate" ) _time = _duration;
 			else if ( Weapon.IsReloading && _role is "reload_start" or "reload" ) _time = _duration;
 			else Idle();
 		}

@@ -443,6 +443,7 @@ public sealed partial class Cod4Mount : BaseGameMount
 		_loopingSounds.Clear();
 		_aliases.Clear();
 		_aliasSounds.Clear();
+		_impacts = null;
 
 		_materialData.Clear();
 		_fallbackMaterial = null;

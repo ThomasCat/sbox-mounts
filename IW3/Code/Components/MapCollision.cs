@@ -12,6 +12,16 @@ public sealed class Cod4MapCollision : Component
 	/// <summary>On whatever stops shots and physics but nothing that walks.</summary>
 	internal const string ModelTag = "cod4model";
 
+	/// <summary>Sees to it that a scene has these rules, for what is left about in a level that is not the game's.</summary>
+	internal static void Ensure( Scene scene )
+	{
+		if ( scene.GetAllComponents<Cod4MapCollision>().Any() ) return;
+		var go = scene.CreateObject( true );
+		go.Name = "CoD4 collision rules";
+		go.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
+		go.AddComponent<Cod4MapCollision>();
+	}
+
 	protected override void OnEnabled()
 	{
 		if ( Scene.PhysicsWorld is not { } world ) return;
@@ -19,7 +29,10 @@ public sealed class Cod4MapCollision : Component
 		var rules = new CollisionRules();
 		if ( world.CollisionRules is { } existing )
 		{
-			rules.Defaults = new( existing.Defaults );
+			// a trace has room to leave out only eight tags, taken in this order, and Sandbox's own rules fill them all for a
+			// player. Ours goes first or it is dropped; what gives way is a tag that nothing solid has
+			rules.Defaults = new() { [ModelTag] = CollisionRules.Result.Unset };
+			foreach ( var (tag, result) in existing.Defaults.OrderBy( d => d.Key == "sound" ) ) rules.Defaults.TryAdd( tag, result );
 			rules.Pairs = new( existing.Pairs );
 		}
 		foreach ( var walker in (string[])["player", "playercontroller", "npc"] ) rules.Pairs[(ModelTag, walker)] = CollisionRules.Result.Ignore;
