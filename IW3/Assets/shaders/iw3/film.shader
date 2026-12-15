@@ -68,9 +68,10 @@ float3 GlowBlock( float2 uv, float lod )
 	// surfaces, such as the physgun's) would otherwise glow many times over
 	float3 c = saturate( ToStored( g_tColorBuffer.SampleLevel( g_sBilinearClamp, uv, lod ).rgb ) );
 	float brightness = dot( c, float3( 0.299, 0.587, 0.114 ) );
-	float3 graded = saturate( Film( c ) );
+	// the game lets the grading pass white here and only cuts off the block as a whole; its night vision is made by that
+	float3 graded = Film( c );
 	graded = lerp( graded, dot( graded, float3( 0.299, 0.587, 0.114 ) ).xxx, g_flGlowDesaturation );
-	return saturate( brightness - g_flGlowCutoff ) * graded / max( 1 - g_flGlowCutoff, 0.001 );
+	return saturate( saturate( brightness - g_flGlowCutoff ) * graded / max( 1 - g_flGlowCutoff, 0.001 ) );
 }
 
 float3 Glow( float2 uv )
@@ -84,6 +85,25 @@ float3 Glow( float2 uv )
 	float spacing = max( g_flGlowRadius * 0.5 * height / 480, 1 );
 	float3 sum = 0;
 	float weights = 0;
+
+	// a wide glow, as night vision's, would leave gaps between the steps below and show a bright point as a grid of dots:
+	// it is taken in finer steps over the same reach, each read from the copy of the frame as coarse as the step
+	if ( g_flGlowRadius > 10 )
+	{
+		const int reach = 8;
+		float fine = spacing * 2 / reach;
+		float fineLod = max( log2( fine ), lod );
+		[loop] for ( int v = -reach; v <= reach; v++ )
+		[loop] for ( int u = -reach; u <= reach; u++ )
+		{
+			float2 off = float2( u, v ) * 2 / reach;
+			float weight = exp( -0.5 * dot( off, off ) );
+			sum += weight * GlowBlock( uv + float2( u, v ) * fine * pixel, fineLod );
+			weights += weight;
+		}
+		return sum / weights * g_flGlowIntensity;
+	}
+
 	[unroll] for ( int y = -2; y <= 2; y++ )
 	[unroll] for ( int x = -2; x <= 2; x++ )
 	{

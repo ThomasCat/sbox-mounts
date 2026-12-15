@@ -37,7 +37,7 @@ public sealed partial class Cod4Weapon
 			Stab( player, info.Data );
 		}
 		if ( KeyPressed( MeleeKey ) ) Melee( info.Data );
-		else if ( KeyPressed( NightVisionKey ) ) ToggleGoggles( player, info.Data );
+		else if ( KeyPressed( NightVisionKey ) ) ToggleGoggles( player, info );
 	}
 
 	protected override void OnHolstered()
@@ -105,13 +105,24 @@ public sealed partial class Cod4Weapon
 		return tr;
 	}
 
-	void ToggleGoggles( PlayerController player, WeaponData data )
+	/// <summary>A gun with no animation for the goggles stays ready in the hands, and only the view changes.</summary>
+	void ToggleGoggles( PlayerController player, WeaponInfo info )
 	{
 		if ( Busy || IsReloading || NextPrimaryFire > 0 || _burstLeft > 0 ) return;
 		bool on = !Cod4NightVision.Worn;
-		if ( on ) Cod4NightVision.PutOn( player, data );
-		else Cod4NightVision.Local.TakeOff( data );
-		TakeHands( on ? "nvg_on" : "nvg_off", on ? data.GogglesOnTime : data.GogglesOffTime );
+		var role = on ? "nvg_on" : "nvg_off";
+		var animated = info.Durations.ContainsKey( role ) ? info.Data : null;
+		if ( on ) Cod4NightVision.PutOn( player, animated );
+		else Cod4NightVision.Local.TakeOff( animated );
+
+		if ( animated is not null )
+		{
+			TakeHands( role, on ? animated.GogglesOnTime : animated.GogglesOffTime );
+			return;
+		}
+		// the game has a sound of their own for this, which only the wearer hears
+		PlayAlias( on ? "item_nightvision_on" : "item_nightvision_off" );
+		HandSound( role );
 	}
 
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]

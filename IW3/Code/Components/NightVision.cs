@@ -17,10 +17,18 @@ public sealed class Cod4NightVision : BasePostProcess<Cod4NightVision>
 	static Cod4NightVision _local;
 	/// <summary>The goggles being worn, put on or taken off, or null.</summary>
 	internal static Cod4NightVision Local => _local.IsValid() ? _local : null;
+	/// <summary>Whether a camera is the one the player at this machine sees through.</summary>
+	static bool IsOwnView( CameraComponent camera ) => camera.IsValid() && camera == camera.Scene.Camera;
+	/// <summary>Whether a camera shows the world through the goggles.</summary>
+	internal static bool Shows( CameraComponent camera ) => Local is { Looking: true } && IsOwnView( camera );
 	internal static bool Worn => Local is { _on: true };
 
 	PlayerController _wearer;
-	WeaponData _times;
+	/// <summary>
+	/// When the view has gone black and when the goggles come on, going on; when they go off and when the view starts to
+	/// come back, coming off. In seconds.
+	/// </summary>
+	float _onBlack, _onPower, _offPower, _offBlack;
 	bool _on;
 	TimeSince _changed, _weaponOut;
 
@@ -30,25 +38,25 @@ public sealed class Cod4NightVision : BasePostProcess<Cod4NightVision>
 	static Material _shader;
 
 	/// <summary>Whether the goggles are over the eyes and running.</summary>
-	internal bool Looking => _times is not null && (_on ? _changed >= _times.GogglesOnPower : _changed <= _times.GogglesOffPower);
+	internal bool Looking => _on ? _changed >= _onPower : _changed <= _offPower;
 
 	/// <summary>How much of the picture is left by the fade to black and back as the goggles go on and off.</summary>
 	float Light
 	{
 		get
 		{
-			if ( _times is null ) return 1;
 			float now = _changed;
 			if ( _on )
 			{
-				if ( now <= _times.GogglesOnBlack ) return Math.Clamp( (_times.GogglesOnBlack - now) / FadeTime, 0, 1 );
-				return Math.Clamp( (now - _times.GogglesOnPower) / PowerOnTime, 0, 1 );
+				if ( now <= _onBlack ) return Math.Clamp( (_onBlack - now) / FadeTime, 0, 1 );
+				return Math.Clamp( (now - _onPower) / PowerOnTime, 0, 1 );
 			}
-			return now <= _times.GogglesOffPower ? 1 : Math.Clamp( (now - _times.GogglesOffBlack) / FadeTime, 0, 1 );
+			return now <= _offPower ? 1 : Math.Clamp( (now - _offBlack) / FadeTime, 0, 1 );
 		}
 	}
 
-	internal static void PutOn( PlayerController wearer, WeaponData times )
+	/// <summary>Puts them on, in time with the animation of the weapon given, or at once if there is none.</summary>
+	internal static void PutOn( PlayerController wearer, WeaponData animated )
 	{
 		if ( Cod4Weapon.ContentMount is not { } mount ) return;
 		Local?.GameObject.Destroy();
@@ -62,7 +70,7 @@ public sealed class Cod4NightVision : BasePostProcess<Cod4NightVision>
 
 		_local = go.AddComponent<Cod4NightVision>();
 		_local._wearer = wearer;
-		_local._times = times;
+		(_local._onBlack, _local._onPower) = animated is null ? (FadeTime, FadeTime) : (animated.GogglesOnBlack, animated.GogglesOnPower);
 		_local._on = true;
 		_local._changed = 0;
 		_local._weaponOut = 0;
@@ -70,9 +78,9 @@ public sealed class Cod4NightVision : BasePostProcess<Cod4NightVision>
 		_local._overlay = mount.MaterialImage( Cod4Mount.GogglesOverlay );
 	}
 
-	internal void TakeOff( WeaponData times )
+	internal void TakeOff( WeaponData animated )
 	{
-		_times = times;
+		(_offPower, _offBlack) = animated is null ? (0, FadeTime) : (animated.GogglesOffPower, animated.GogglesOffBlack);
 		_on = false;
 		_changed = 0;
 	}
@@ -83,13 +91,13 @@ public sealed class Cod4NightVision : BasePostProcess<Cod4NightVision>
 	protected override void OnUpdate()
 	{
 		// they go with the body
-		if ( !_wearer.IsValid() || (!_on && _changed > _times.GogglesOffBlack + FadeTime) )
+		if ( !_wearer.IsValid() || (!_on && _changed > _offBlack + FadeTime) )
 		{
 			GameObject.Destroy();
 			return;
 		}
 		// with no weapon of the game's out, they can still be taken off
-		if ( _on && Looking && _weaponOut > 0.25f && Cod4Weapon.KeyPressed( Cod4Weapon.NightVisionKey ) ) TakeOff( _times );
+		if ( _on && Looking && _weaponOut > 0.25f && Cod4Weapon.KeyPressed( Cod4Weapon.NightVisionKey ) ) TakeOff( null );
 
 		// the campaign has them light up what is near, for the wearer alone
 		WorldPosition = _wearer.EyePosition;
@@ -117,22 +125,25 @@ public sealed class Cod4NightVision : BasePostProcess<Cod4NightVision>
 
 	public override void Render()
 	{
+		// only what the wearer sees with their own eyes, not what any other camera in the scene shows them
+		if ( !IsOwnView( Camera ) ) return;
 		float light = Light, dark = 1 - light;
 		bool looking = Looking;
 		if ( !looking && dark <= 0 ) return;
 		_shader ??= Material.FromShader( "shaders/iw3/film.shader" );
 		if ( _shader is null ) return;
 
-		// black is the game's: the grading's settings run toward a picture with all of its brightness taken off
+		// black is the game's: the grading runs toward nothing with all of its brightness taken off, and the glow's cutoff
+		// toward one, which nothing passes
 		var vision = looking && _night is not null ? _night : new VisionSettings();
 		Attributes.Set( "Desaturation", vision.Desaturation * light );
-		Attributes.Set( "Contrast", vision.Contrast * light + dark );
+		Attributes.Set( "Contrast", vision.Contrast * light );
 		Attributes.Set( "Brightness", vision.Brightness * light - dark );
 		Attributes.Set( "DarkTint", vision.DarkTint * light );
 		Attributes.Set( "LightTint", vision.LightTint * light );
 		Attributes.Set( "Film", 1f );
 		Attributes.Set( "GlowCutoff", vision.GlowCutoff * light + dark );
-		Attributes.Set( "GlowIntensity", vision.GlowIntensity * light );
+		Attributes.Set( "GlowIntensity", vision.GlowIntensity );
 		Attributes.Set( "GlowDesaturation", vision.GlowDesaturation * light );
 		Attributes.Set( "GlowRadius", vision.GlowRadius );
 		Blit( BlitMode.WithBackbuffer( _shader, Stage.BeforePostProcess, 9001, mip: vision.GlowIntensity > 0 ), "CoD4 Night Vision" );

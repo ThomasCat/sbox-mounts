@@ -42,7 +42,7 @@ public sealed partial class Cod4Mount
 	/// <summary>
 	/// A gun's animation for putting the goggles on or taking them off. Only the campaign's weapons name theirs, so for
 	/// multiplayer's it is found by the gun its idle animation is named after, without its attachments. The few guns the
-	/// campaign never has with goggles use those of one held alike.
+	/// campaign never has with goggles have none, and stay still while the goggles go on.
 	/// </summary>
 	AnimData GoggleAnim( WeaponData weapon, string role )
 	{
@@ -59,6 +59,6 @@ public sealed partial class Cod4Mount
 			else if ( gun.EndsWith( "m203", StringComparison.OrdinalIgnoreCase ) ) gun = gun[..^"m203".Length];
 			else gun = gun.LastIndexOf( '_' ) is > 0 and var part ? gun[..part] : "";
 		}
-		return _goggleAnims.GetValueOrDefault( (weapon.BoltAction ? "viewmodel_remington" : "viewmodel_m4") + ending );
+		return null;
 	}
 }

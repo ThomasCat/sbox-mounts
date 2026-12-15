@@ -70,7 +70,7 @@ public sealed class Cod4Film : BasePostProcess<Cod4Film>
 		if ( _asked != (VisionOverride ?? "") && Cod4Weapon.ContentMount is { } mount ) Apply( mount );
 		if ( !FilmEnabled && GlowIntensity <= 0 ) return;
 		// night vision goggles show the world by their own grading in place of this
-		if ( Cod4NightVision.Local is { Looking: true } ) return;
+		if ( Cod4NightVision.Shows( Camera ) ) return;
 
 		_shader ??= Material.FromShader( "shaders/iw3/film.shader" );
 		if ( _shader is null ) return;
