@@ -123,7 +123,7 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Call of Duty: Modern Warfare 2 (2009)](https://store.steampowered.com/app/10180) | `mw2` | ⚠️ | ❌ | ❔ | ❔ | ❔ | ❔ | ❔ |
+| [Call of Duty: Modern Warfare 2 (2009)](https://store.steampowered.com/app/10180) | `mw2` | ⚠️ | ❔ | ⚠️ | ❔ | ❔ | ❔ | ❔ |
 
 ### Unreal Engine 2
 

@@ -20,6 +20,11 @@ public sealed class AnimData
 	public List<AnimTrack> Tracks = [];
 	/// <summary>Named events at a fraction of the animation's length.</summary>
 	public List<(string Name, float Time)> Notifies = [];
+	/// <summary>How the animation carries whoever plays it: where it has moved to and turned to since its start, or null for one that stays put.</summary>
+	public AnimTrack Motion;
+
+	/// <summary>Seconds it lasts at its own rate.</summary>
+	public float Length => FrameCount <= 0 ? 0 : FrameCount / (FrameRate > 0 ? FrameRate : 30);
 
 	/// <summary>A track's rotation at a frame as x, y, z, w; false if the track has none.</summary>
 	public static bool Rotation( AnimTrack track, float frame, Span<float> result )
@@ -77,6 +82,8 @@ public static partial class ZoneReader
 			FrameRate = zone.F32( anim + 0x2C ),
 		};
 
+		data.Motion = ReadMotion( zone, zone.U32( anim + 0x80 ), data.FrameCount );
+
 		int boneCount = zone.U8( anim + 0x1E );
 		uint names = zone.U32( anim + 0x38 );
 		if ( boneCount == 0 || !zone.IsValid( names, 2 * boneCount ) ) return data;
@@ -132,6 +139,53 @@ public static partial class ZoneReader
 			}
 		}
 		return data;
+	}
+
+	/// <summary>
+	/// XAnimDeltaPart (0x18): where the animation carries its player, as a translation stored like a bone's and a rotation
+	/// about Z or a full one. Each is a count of keys less one, then either the one value or the keys' frames and a pointer
+	/// to their values.
+	/// </summary>
+	static AnimTrack ReadMotion( Zone zone, uint delta, int frameCount )
+	{
+		if ( !zone.IsValid( delta, 0x18 ) ) return null;
+		var track = new AnimTrack { Bone = "" };
+		int[] Frames( uint at, int keys ) =>
+			Enumerable.Range( 0, keys ).Select( i => frameCount < 256 ? zone.U8( at + (uint)i ) : (int)zone.U16( at + (uint)i * 2 ) ).ToArray();
+
+		if ( zone.U32( delta ) is var move && zone.IsValid( move, 0x14 ) )
+		{
+			int keys = zone.U16( move ) + 1;
+			if ( keys == 1 )
+			{
+				track.TranslationFrames = [0];
+				track.Translations = [zone.F32( move + 8 ), zone.F32( move + 0xC ), zone.F32( move + 0x10 )];
+			}
+			else if ( zone.U32( move + 0x20 ) is var values && zone.IsValid( values, keys * 3 ) )
+			{
+				bool small = zone.U8( move + 2 ) != 0;
+				track.TranslationFrames = Frames( move + 0x28, keys );
+				track.Translations = new float[keys * 3];
+				for ( uint i = 0; i < keys * 3; i++ )
+					track.Translations[i] = (small ? zone.U8( values + i ) : zone.U16( values + i * 2 )) * zone.F32( move + 0x14 + i % 3 * 4 ) + zone.F32( move + 8 + i % 3 * 4 );
+			}
+		}
+
+		bool flat = zone.IsValid( zone.U32( delta + 8 ), 0x10 );
+		uint turn = zone.U32( delta + (flat ? 8u : 0x10u) );
+		if ( zone.IsValid( turn, 0x10 ) )
+		{
+			int keys = zone.U16( turn ) + 1, parts = flat ? 2 : 4;
+			uint values = keys == 1 ? turn + 8 : zone.U32( turn + 8 );
+			if ( zone.IsValid( values, keys * parts * 2 ) )
+			{
+				track.RotationFrames = keys == 1 ? [0] : Frames( turn + 0x10, keys );
+				track.Rotations = new float[keys * 4];
+				for ( int i = 0; i < keys * parts; i++ )
+					track.Rotations[i / parts * 4 + 4 - parts + i % parts] = zone.I16( values + (uint)i * 2 ) / 32767f;
+			}
+		}
+		return track.TranslationFrames is null && track.RotationFrames is null ? null : track;
 	}
 
 	static void Rotations( AnimTrack track, Streams streams, int components )

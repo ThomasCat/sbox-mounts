@@ -28,13 +28,16 @@ static class StreakWorld
 	internal static bool IsPerson( GameObject go ) =>
 		go.IsValid() && (go.GetComponentInParent<PlayerController>().IsValid() || go.GetComponentInParent<Sandbox.Npcs.BaseNpc>().IsValid());
 
-	/// <summary>Everyone a killstreak is against: all players but whoever called it in, and all characters.</summary>
+	/// <summary>
+	/// Everyone a killstreak is against: all players but whoever called it in, and all characters but the game's own
+	/// soldiers who are on the players' side.
+	/// </summary>
 	internal static IEnumerable<GameObject> Enemies( Scene scene, GameObject caller )
 	{
 		foreach ( var player in scene.GetAllComponents<PlayerController>() )
 			if ( player.GameObject != caller ) yield return player.GameObject;
 		foreach ( var npc in scene.GetAllComponents<Sandbox.Npcs.BaseNpc>() )
-			if ( IsUp( npc.GameObject ) ) yield return npc.GameObject;
+			if ( IsUp( npc.GameObject ) && npc is not Mw2Npc { Faction: Sandbox.Npcs.Factions.Ally } ) yield return npc.GameObject;
 	}
 
 	internal static Vector3 MiddleOf( GameObject person ) =>
@@ -156,17 +159,18 @@ static class StreakWorld
 		{
 			if ( IsPerson( body.GameObject ) ) continue;
 			var (damage, at, push) = Share( body.GameObject );
-			if ( damage > 0 ) body.ApplyImpulseAt( at, push );
+			if ( damage > 0 && !Mw2Grenade.ThrowRagdoll( body, push, damage ) ) body.ApplyImpulseAt( at, push );
 		}
 		foreach ( var victim in victims )
 		{
 			if ( victim is not Component { IsValid: true } part || part is Mw2PlayerClip ) continue;
 			var (damage, at, push) = Share( part.GameObject );
 			if ( damage <= 0 ) continue;
-			var info = new DamageInfo { Damage = damage, Attacker = caller, Weapon = from.GameObject, Origin = origin, Position = at, Impulse = push };
+			var info = new DamageInfo { Damage = damage, Attacker = caller, Weapon = from.GameObject, Origin = origin, Position = at, Impulse = Mw2Grenade.Ragdolled( part.GameObject ) ? default : push };
 			info.Tags.Add( "explosion" );
 			victim.OnDamage( info );
 		}
+		scene.GetSystem<Mw2Battle>()?.HearBlast( caller, origin );
 	}
 
 	/// <summary>One bullet, which does its damage to what it strikes. The host fires it.</summary>

@@ -399,7 +399,9 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		origin += normal;
 
 		ShowBlast( origin, normal, WorldRotation.Forward, surface );
+		FlashSoldiers( thrown, origin );
 		Hurt( thrown, origin );
+		Scene.GetSystem<Mw2Battle>()?.HearBlast( _blownBy.IsValid() ? _blownBy : Thrower, origin );
 		GameObject.Destroy();
 	}
 
@@ -425,6 +427,22 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 			else if ( !IsCharge ) Mw2Shake.Add( Scene, origin, 0.5f, 0.75f, 800 );
 		}
 		Daze( thrown, origin, ahead );
+	}
+
+	/// <summary>A flashbang blinds the game's soldiers as it does players: the nearer, and the more they face it, the longer.</summary>
+	void FlashSoldiers( ThrowData thrown, Vector3 origin )
+	{
+		if ( thrown.Blast != BlastKind.Flashbang ) return;
+		foreach ( var soldier in Scene.GetSystem<Mw2Battle>()?.Soldiers.ToList() ?? [] )
+		{
+			if ( !soldier.IsValid() || soldier.GameObject == Thrower ) continue;
+			var eye = soldier.Eye;
+			float distance = eye.Distance( origin );
+			if ( distance > thrown.Radius || !Sees( origin, eye, soldier.GameObject ) ) continue;
+			float near = 1 - Math.Clamp( (distance - thrown.RadiusMin) / MathF.Max( thrown.Radius - thrown.RadiusMin, 1 ), 0, 1 );
+			float facing = 0.5f * (1 + soldier.WorldRotation.Forward.Dot( (origin - eye).Normal ));
+			soldier.Flash( 4.5f * near * MathX.Lerp( 0.5f, 1, facing ) );
+		}
 	}
 
 	PlayerController LocalPlayer => Scene.GetAllComponents<PlayerController>().FirstOrDefault( p => !p.IsProxy );
@@ -501,6 +519,22 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		return person ? MathF.Min( reached / 3f, 1 ) : reached > 0 ? 1 : 0;
 	}
 
+	/// <summary>How fast a blast throws a body that has gone limp.</summary>
+	const float RagdollSpeed = 320;
+
+	internal static bool Ragdolled( GameObject go ) => go.GetComponentInParent<ModelPhysics>() is { Enabled: true };
+
+	/// <summary>
+	/// A dead body is many light pieces: a blast throws it all together, and no faster than the game throws one. False for
+	/// anything else, which is left as it was.
+	/// </summary>
+	internal static bool ThrowRagdoll( Rigidbody body, Vector3 push, float damage )
+	{
+		if ( !Ragdolled( body.GameObject ) ) return false;
+		body.Velocity = (body.Velocity + push.Normal * RagdollSpeed * MathF.Min( damage / 100, 1 )).ClampLength( RagdollSpeed * 1.5f );
+		return true;
+	}
+
 	/// <summary>The game's G_RadiusDamage, with the engine's own push for what is loose.</summary>
 	void Hurt( ThrowData thrown, Vector3 origin )
 	{
@@ -536,14 +570,14 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		{
 			if ( Person( body.GameObject ) is not null ) continue;
 			var (damage, at, push) = ShareOf( body.GameObject );
-			if ( damage > 0 ) body.ApplyImpulseAt( at, push );
+			if ( damage > 0 && !ThrowRagdoll( body, push, damage ) ) body.ApplyImpulseAt( at, push );
 		}
 		foreach ( var victim in victims )
 		{
 			if ( victim is not Component { IsValid: true } part || part is Mw2PlayerClip ) continue;
 			var (damage, at, push) = ShareOf( part.GameObject );
 			if ( damage <= 0 ) continue;
-			var info = new DamageInfo { Damage = damage, Attacker = by, Weapon = GameObject, Origin = origin, Position = at, Impulse = push };
+			var info = new DamageInfo { Damage = damage, Attacker = by, Weapon = GameObject, Origin = origin, Position = at, Impulse = Ragdolled( part.GameObject ) ? default : push };
 			info.Tags.Add( "explosion" );
 			victim.OnDamage( info );
 		}

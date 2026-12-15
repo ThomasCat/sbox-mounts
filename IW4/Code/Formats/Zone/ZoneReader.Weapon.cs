@@ -48,6 +48,15 @@ public sealed class WeaponData
 	public string Name, DisplayName, GunModel, HandModel, WorldModel, AmmoName, ClipName, HudIcon, KillIcon, ProjectileModel, KnifeModel;
 	/// <summary>Effects played at the muzzle and the ejection port when firing, seen in first person and by others.</summary>
 	public string ViewFlash, WorldFlash, ViewShell, WorldShell, ViewLastShell, WorldLastShell;
+	/// <summary>The magazine on its own, as it is in the hand of someone changing it.</summary>
+	public string ClipModel;
+	/// <summary>The damage it does to a player when someone who is not one fires it.</summary>
+	public int PlayerDamage;
+	/// <summary>
+	/// How well a computer's soldier shoots it by distance: pairs of a share of 4000 units and the chance of a hit, at
+	/// others of its kind and at players. Null for one it has no numbers for.
+	/// </summary>
+	public float[][] AccuracyGraphs = new float[2][];
 	public WeaponKind Kind;
 	public WeaponClass Class;
 	public WeaponInventory Inventory;
@@ -264,7 +273,16 @@ public static partial class ZoneReader
 		data.MaxAmmo = I( 0x35C );
 		data.ShotCount = I( 0x360 );
 		data.Damage = I( 0x378 );
+		data.PlayerDamage = I( 0x37C );
 		data.MeleeDamage = I( 0x380 );
+		data.ClipModel = Asset( XAssetType.XModel, weapon + 0x2E8 );
+		for ( uint i = 0; i < 2; i++ )
+		{
+			uint knots = zone.U32( weapon + 0x6B0 + i * 8 );
+			int count = zone.U16( variant + 0x84 + i * 2 );
+			if ( count is > 0 and < 64 && zone.IsValid( knots, count * 8 ) )
+				data.AccuracyGraphs[i] = Enumerable.Range( 0, count * 2 ).Select( k => zone.F32( knots + (uint)k * 4 ) ).ToArray();
+		}
 		data.MinDamage = I( 0x750 );
 		data.MaxDamageRange = F( 0x758 );
 		data.MinDamageRange = F( 0x75C );
