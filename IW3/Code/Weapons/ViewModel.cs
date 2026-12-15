@@ -1,0 +1,136 @@
+using IW3.Formats;
+
+namespace IW3;
+
+/// <summary>
+/// A weapon as its holder sees it: the hands and the gun as one model, with the weapon's animations. The game draws the
+/// two as separate models sharing a skeleton, with the gun hanging from a bone of the hands, and animations move bones of
+/// both by name.
+/// </summary>
+sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Cod4Mount>
+{
+	const string AttachBone = "tag_weapon";
+
+	sealed class Bone
+	{
+		public string Name;
+		public int Parent = -1;
+		/// <summary>Bind pose in the model, and relative to the parent.</summary>
+		public Transform World, Local;
+		/// <summary>The position animations add to. The hands store none: their animations hold whole positions.</summary>
+		public Vector3 Stored;
+	}
+
+	protected override object Load()
+	{
+		var weapon = Host.GetWeaponData( weaponName );
+		if ( weapon is null ) return null;
+		if ( !Host.Find( XAssetType.XModel, weapon.HandModel, out var zone, out var address ) ) return null;
+		var hands = ZoneReader.ReadModel( zone, address );
+		if ( !Host.Find( XAssetType.XModel, weapon.GunModel, out zone, out address ) ) return null;
+		var gun = ZoneReader.ReadModel( zone, address );
+		if ( hands.Bones.Count == 0 || gun.Bones.Count == 0 ) return null;
+
+		var bones = new List<Bone>();
+		foreach ( var b in hands.Bones )
+			bones.Add( new Bone { Name = b.Name, Parent = b.Parent, World = Bind( b ), Stored = ModelBuild.ToVector( b.LocalPosition ) } );
+
+		// the gun's bones follow, placed where the hands hold it
+		int attach = Math.Max( 0, bones.FindIndex( b => b.Name == AttachBone ) );
+		var hold = bones[attach].World;
+		var map = new int[gun.Bones.Count];
+		for ( int i = 0; i < gun.Bones.Count; i++ )
+		{
+			var b = gun.Bones[i];
+			int known = bones.FindIndex( x => x.Name == b.Name );
+			if ( known >= 0 ) { map[i] = known; continue; }
+			map[i] = bones.Count;
+			bones.Add( new Bone { Name = b.Name, Parent = b.Parent >= 0 ? map[b.Parent] : attach, World = hold.ToWorld( Bind( b ) ), Stored = ModelBuild.ToVector( b.LocalPosition ) } );
+		}
+		if ( bones.Count > 255 ) return null;
+		foreach ( var bone in bones ) bone.Local = bone.Parent >= 0 ? bones[bone.Parent].World.ToLocal( bone.World ) : bone.World;
+
+		foreach ( var surface in gun.Surfaces ) Move( surface, hold, map );
+		foreach ( var surface in hands.Surfaces ) surface.BoneIndices ??= new byte[surface.VertexCount * 4];
+
+		var builder = Model.Builder.WithName( Path );
+		foreach ( var bone in bones )
+			builder.AddBone( bone.Name, bone.World.Position, bone.World.Rotation, bone.Parent >= 0 ? bones[bone.Parent].Name : null );
+		if ( ModelBuild.AddMeshes( Host, builder, hands.Surfaces.Concat( gun.Surfaces ), -1, true ) == 0 ) return null;
+
+		var hidden = new HashSet<string>( weapon.HideTags, StringComparer.OrdinalIgnoreCase );
+		AnimData Anim( string role ) => weapon.Anims.TryGetValue( role, out var name ) && Host.Find( XAssetType.XAnim, name, out zone, out address ) ? ZoneReader.ReadAnim( zone, address ) : null;
+
+		// raising the gun to the eye moves one bone, which the weapon does itself so that it blends with everything else
+		foreach ( var role in Cod4Mount.ViewAnims )
+		{
+			if ( role is "ads_up" or "ads_down" || Anim( role ) is not { } anim ) continue;
+			Bake( builder, role, anim, bones, hidden, null );
+		}
+		return builder.Create();
+	}
+
+	static Transform Bind( BoneData bone ) => new( ModelBuild.ToVector( bone.Position ), ModelBuild.ToRotation( bone.Rotation ) );
+
+	/// <summary>Moves a surface of the gun to where it is held, and points its vertices at the shared skeleton's bones.</summary>
+	static void Move( SurfaceData s, Transform hold, int[] map )
+	{
+		for ( int i = 0; i < s.VertexCount; i++ )
+		{
+			var position = hold.PointToWorld( new Vector3( s.Positions[i * 3], s.Positions[i * 3 + 1], s.Positions[i * 3 + 2] ) );
+			var normal = hold.Rotation * new Vector3( s.Normals[i * 3], s.Normals[i * 3 + 1], s.Normals[i * 3 + 2] );
+			var tangent = hold.Rotation * new Vector3( s.Tangents[i * 4], s.Tangents[i * 4 + 1], s.Tangents[i * 4 + 2] );
+			(s.Positions[i * 3], s.Positions[i * 3 + 1], s.Positions[i * 3 + 2]) = (position.x, position.y, position.z);
+			(s.Normals[i * 3], s.Normals[i * 3 + 1], s.Normals[i * 3 + 2]) = (normal.x, normal.y, normal.z);
+			(s.Tangents[i * 4], s.Tangents[i * 4 + 1], s.Tangents[i * 4 + 2]) = (tangent.x, tangent.y, tangent.z);
+		}
+
+		s.BoneWeights ??= Enumerable.Range( 0, s.VertexCount * 4 ).Select( i => (byte)(i % 4 == 0 ? 255 : 0) ).ToArray();
+		s.BoneIndices ??= new byte[s.VertexCount * 4];
+		for ( int i = 0; i < s.BoneIndices.Length; i++ )
+			s.BoneIndices[i] = (byte)map[Math.Min( (int)s.BoneIndices[i], map.Length - 1 )];
+	}
+
+	/// <summary>
+	/// An animation's pose at a frame. A bone it has takes its rotation, or none, and its translation added to the
+	/// bone's stored position; a bone it lacks takes the pose underneath, or failing that its bind pose.
+	/// </summary>
+	static List<Transform> Pose( AnimData anim, int frame, List<Bone> bones, List<Transform> under )
+	{
+		var tracks = new Dictionary<string, AnimTrack>( StringComparer.OrdinalIgnoreCase );
+		if ( anim is not null ) foreach ( var track in anim.Tracks ) tracks.TryAdd( track.Bone, track );
+
+		Span<float> q = stackalloc float[4];
+		Span<float> t = stackalloc float[3];
+		var pose = new List<Transform>( bones.Count );
+		for ( int i = 0; i < bones.Count; i++ )
+		{
+			var bone = bones[i];
+			var local = under is null ? bone.Local : under[i];
+			if ( tracks.TryGetValue( bone.Name, out var track ) )
+			{
+				var rotation = AnimData.Rotation( track, frame, q ) ? new Rotation( q[0], q[1], q[2], q[3] ) : Rotation.Identity;
+				var position = bone.Stored;
+				if ( AnimData.Translation( track, frame, t ) ) position += new Vector3( t[0], t[1], t[2] );
+				local = new Transform( position, rotation );
+			}
+			pose.Add( local );
+		}
+		return pose;
+	}
+
+	/// <summary>Samples an animation at each of its frames. Attachments the weapon hides are shrunk away.</summary>
+	static void Bake( ModelBuilder builder, string role, AnimData anim, List<Bone> bones, HashSet<string> hidden, List<Transform> under )
+	{
+		var animation = builder.AddAnimation( role, anim.FrameRate > 0 ? anim.FrameRate : 30 )
+			.WithLooping( role is "idle" or "idle_empty" or "sprint_loop" );
+
+		for ( int frame = 0; frame <= anim.FrameCount; frame++ )
+		{
+			var pose = Pose( anim, frame, bones, under );
+			for ( int i = 0; i < bones.Count; i++ )
+				if ( hidden.Contains( bones[i].Name ) ) pose[i] = pose[i].WithScale( 0.001f );
+			animation.AddFrame( pose );
+		}
+	}
+}
