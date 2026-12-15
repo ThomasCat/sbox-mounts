@@ -66,6 +66,8 @@ public sealed class FxElemData
 	/// <summary>Material names for sprites, model names, effect names for runners, sound aliases.</summary>
 	public string[] Visuals;
 	public string OnImpact, OnDeath, Emitted;
+	/// <summary>The corners of the box it strikes things with, both nothing for a point.</summary>
+	public Vec3 CollideMins, CollideMaxs;
 	public FxRange EmitDistance, EmitVariance;
 	public int SortOrder, LightingFraction;
 }
@@ -120,6 +122,8 @@ public static partial class ZoneReader
 			AtlasEntries = zone.U16( p + 0xAE ),
 			Type = (FxElemType)Math.Min( (int)zone.U8( p + 0xB0 ), (int)FxElemType.Runner ),
 			OnImpact = Text( zone.U32( p + 0xD8 ) ),
+			CollideMins = new Vec3( zone.F32( p + 0xC0 ), zone.F32( p + 0xC4 ), zone.F32( p + 0xC8 ) ),
+			CollideMaxs = new Vec3( zone.F32( p + 0xCC ), zone.F32( p + 0xD0 ), zone.F32( p + 0xD4 ) ),
 			OnDeath = Text( zone.U32( p + 0xDC ) ),
 			Emitted = Text( zone.U32( p + 0xE0 ) ),
 			EmitDistance = Range( 0xE4 ),

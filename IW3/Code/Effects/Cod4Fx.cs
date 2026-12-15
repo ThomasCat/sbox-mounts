@@ -78,7 +78,10 @@ public sealed class Cod4Fx : Component
 		public bool Resting;
 		/// <summary>Whether a frame has shown it: an element is drawn once however short its life, as a flash lasting no time is.</summary>
 		public bool Drawn;
-		public Angles Spin, Turned;
+		/// <summary>How it was turned when it spawned, how fast it turns, and how far a bouncing one has.</summary>
+		public Angles SpawnAngles, Spin, Turned;
+		/// <summary>Seconds into its life that it first lay still, or less than none while it has not.</summary>
+		public float RestAt = -1;
 		/// <summary>How far it has been run, and the frame it spawned in when it doesn't move with its effect.</summary>
 		public float Time;
 		public Transform? SpawnFrame;
@@ -353,7 +356,8 @@ public sealed class Cod4Fx : Component
 		p.SpawnOffset = offset;
 
 		const float toDegrees = 180f / MathF.PI;
-		p.SpawnRotation = Rotation.From( elem.SpawnAngles[0].Pick( Rand() ) * toDegrees, elem.SpawnAngles[1].Pick( Rand() ) * toDegrees, elem.SpawnAngles[2].Pick( Rand() ) * toDegrees );
+		p.SpawnAngles = new Angles( elem.SpawnAngles[0].Pick( Rand() ), elem.SpawnAngles[1].Pick( Rand() ), elem.SpawnAngles[2].Pick( Rand() ) ) * toDegrees;
+		p.SpawnRotation = p.SpawnAngles.ToRotation();
 		p.Spin = new Angles( elem.AngularVelocity[0].Pick( Rand() ), elem.AngularVelocity[1].Pick( Rand() ), elem.AngularVelocity[2].Pick( Rand() ) ) * (toDegrees * 1000f);
 		p.Axis = frame.Rotation * p.SpawnRotation;
 		p.Position = p.Previous = frame.Position + frame.Rotation * offset;
@@ -391,9 +395,11 @@ public sealed class Cod4Fx : Component
 
 		float end = MathF.Min( now, p.Born + p.Life );
 		var begun = p.Position;
+		var (localBegun, worldBegun) = (p.Local, p.World);
 
 		// steps of at most 50 milliseconds, as the game takes when it runs an element on
 		float from = MathF.Max( p.Time, p.Born );
+		bool ran = from < end - 0.0001f;
 		bool relative = (elem.Flags & FxElemData.RunMask) is FxElemData.RunRelativeToEffect or FxElemData.RunRelativeToOffset;
 		bool physics = (elem.Flags & FxElemData.ModelPhysics) != 0 && elem.Type == FxElemType.Model;
 		bool gravity = (elem.Flags & FxElemData.Gravity) != 0;
@@ -425,9 +431,12 @@ public sealed class Cod4Fx : Component
 				if ( collides ) Collide( p, own, before, dt, f );
 				if ( p.Dead ) return;
 			}
-			p.Turned += p.Spin * dt;
+			if ( physics ) p.Turned += p.Spin * dt;
 			from += dt;
 		}
+		// the game looks at whether an element moved since it last ran it, and keeps when it first did not
+		if ( p.RestAt < 0 && ran && (p.Resting || !collides && !physics && p.Local == localBegun && p.World == worldBegun) )
+			p.RestAt = MathF.Max( MathF.Ceiling( (end - p.Born) / p.Life * 255 - 0.25f ), 0 ) / 255 * p.Life;
 		p.Time = from;
 		if ( p.Body.IsValid() )
 		{
@@ -442,10 +451,11 @@ public sealed class Cod4Fx : Component
 			if ( relative ) frame = p.Owner.CurrentFrame;
 			else frame = p.SpawnFrame ??= p.Owner.Frame;
 			var origin = frame.Position + frame.Rotation * p.SpawnOffset;
-			p.Axis = frame.Rotation * p.SpawnRotation;
+			var axes = AxesOf( p, frame );
+			p.Axis = axes * (elem.Type == FxElemType.Model ? (p.SpawnAngles + p.Spin * SpinTime( p, end - p.Born )).ToRotation() : p.SpawnRotation);
 			p.Previous = p.Position;
 			// local motion goes by the effect's axes; the element's own angles only turn what it shows
-			p.Position = origin + frame.Rotation * p.Local + p.World;
+			p.Position = origin + axes * p.Local + p.World;
 			// the way it goes by its own numbers, not by how far it came since the last frame: one that has only just
 			// spawned has come no way at all, and a claymore's beams then pointed backwards for a frame in every few
 			p.Velocity = p.Resting ? Vector3.Zero : VelocityOf( p, frame, (end - p.Born) / p.Life );
@@ -472,11 +482,23 @@ public sealed class Cod4Fx : Component
 		UpdateObjects( p, now );
 	}
 
+	/// <summary>The axes an element turns and moves by (FX_GetOrientation): its effect's, or the world's when it runs relative to nothing.</summary>
+	static Rotation AxesOf( Particle p, Transform frame ) => (p.Elem.Flags & FxElemData.RunMask) == 0 ? Rotation.Identity : frame.Rotation;
+
+	/// <summary>How long a model has been turning (FX_DrawElem_Model): once it lies still the turn eases out over a third of a second.</summary>
+	static float SpinTime( Particle p, float age )
+	{
+		const float ease = 0.3f;
+		float since = age - p.RestAt;
+		if ( p.RestAt < 0 || since <= 0 ) return age;
+		return since >= ease ? p.RestAt + ease / 2 : age - since * since / (ease * 2);
+	}
+
 	/// <summary>How fast an element moves, in units a second: by its own motion, and by its fall and what it has bounced off.</summary>
 	static Vector3 VelocityOf( Particle p, Transform frame, float f )
 	{
 		var velocity = p.Fall;
-		if ( (p.Elem.Flags & FxElemData.LocalVelocity) != 0 ) velocity += frame.Rotation * Sample( p.Elem.Velocity, f, p.VelocityRandom, false ) * 1000;
+		if ( (p.Elem.Flags & FxElemData.LocalVelocity) != 0 ) velocity += AxesOf( p, frame ) * Sample( p.Elem.Velocity, f, p.VelocityRandom, false ) * 1000;
 		if ( (p.Elem.Flags & FxElemData.WorldVelocity) != 0 ) velocity += Sample( p.Elem.Velocity, f, p.Random3, true ) * 1000;
 		return velocity;
 	}
@@ -495,19 +517,22 @@ public sealed class Cod4Fx : Component
 		bool relative = (elem.Flags & FxElemData.RunMask) is FxElemData.RunRelativeToEffect or FxElemData.RunRelativeToOffset;
 		var frame = relative ? p.Owner.CurrentFrame : p.SpawnFrame ??= p.Owner.Frame;
 		var origin = frame.Position + frame.Rotation * p.SpawnOffset;
-		var from = origin + frame.Rotation * localBefore + worldBefore;
-		var to = origin + frame.Rotation * p.Local + p.World;
+		var axes = AxesOf( p, frame );
+		var from = origin + axes * localBefore + worldBefore;
+		var to = origin + axes * p.Local + p.World;
 		if ( from == to ) return;
-		var tr = Scene.Trace.Ray( from, to ).WithoutTags( "player", "trigger", "debris" ).Run();
+		bool point = elem.CollideMins == elem.CollideMaxs;
+		var trace = point ? Scene.Trace.Ray( from, to ) : Scene.Trace.Box( new BBox( elem.CollideMins, elem.CollideMaxs ), from, to );
+		var tr = trace.WithoutTags( "player", "trigger", "debris" ).Run();
 		if ( !tr.Hit || tr.StartedSolid ) return;
 
 		var velocity = VelocityOf( p, frame, f );
 		// clear of the surface, or the next step would start in it and go through
-		p.World += tr.HitPosition + tr.Normal * 0.1f - to;
-		p.Position = tr.HitPosition;
+		p.World += tr.EndPosition + tr.Normal * 0.1f - to;
+		p.Position = tr.EndPosition;
 		bool dies = (elem.Flags & FxElemData.DieOnTouch) != 0;
 		if ( (dies || velocity.Length > RestSpeed) && !string.IsNullOrEmpty( elem.OnImpact ) && Cod4Weapon.ContentMount?.GetEffect( elem.OnImpact ) is { } impact )
-			Start( impact, new Transform( tr.HitPosition, Rotation.LookAt( tr.Normal ) ) );
+			Start( impact, new Transform( tr.EndPosition, Rotation.LookAt( tr.Normal ) ) );
 		if ( dies ) { p.Dead = true; return; }
 
 		var kept = velocity * elem.Bounce.Pick( p.R4 );
@@ -604,7 +629,7 @@ public sealed class Cod4Fx : Component
 			// The game starts a runner's effect once, where the element spawns, turned as the effect that ran it is (and
 			// rolled at random about its forward axis when the element asks). The element's own angles and motion are not
 			// passed on: a shell ejector's 180 degree turn is the shell model's, and with it the shells flew backwards.
-			var axis = p.Axis * p.SpawnRotation.Inverse;
+			var axis = p.Owner.CurrentFrame.Rotation;
 			if ( (elem.Flags & FxElemData.RandomRoll) != 0 ) axis *= Rotation.FromRoll( Rand() * 360 );
 			p.Child = Start( child, new Transform( p.Position, axis ) );
 			p.Child.Parent = p.Owner;
@@ -672,7 +697,7 @@ public sealed class Cod4Fx : Component
 			}
 			else
 			{
-				p.Object.WorldRotation = p.Axis * Rotation.From( p.Turned );
+				p.Object.WorldRotation = p.Axis * p.Turned.ToRotation();
 				p.Object.WorldScale = MathF.Max( look.Scale, 0.01f );
 			}
 		}
