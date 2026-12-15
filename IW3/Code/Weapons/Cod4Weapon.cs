@@ -539,8 +539,7 @@ public sealed class Cod4Weapon : BaseCombatWeapon
 		renderer.RenderOptions.Game = false;
 		renderer.RenderOptions.Overlay = true;
 		// The game keeps the hands and the gun out of its shadow maps (they are drawn with a flag its shadow views cull), so
-		// they never shade themselves. Left in the engine's, their few large polygons each fell wholly in or out of their
-		// own shadow, in hard-edged patches.
+		// they never shade themselves.
 		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 
 		var view = go.AddComponent<Cod4WeaponView>();
