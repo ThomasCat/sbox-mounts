@@ -9,6 +9,8 @@ namespace IWEngine;
 sealed class RagdollData
 {
 	const int Used = 1;
+	/// <summary>How far past the wrist a half closed hand reaches, less its own thickness, and how thick it is.</summary>
+	const float HandLength = 4.5f, HandRadius = 2;
 
 	public sealed class Part
 	{
@@ -78,6 +80,8 @@ sealed class RagdollData
 			body.AddCapsule( new Capsule( Vector3.Zero, end, part.Radius ) );
 			// the neck's capsule ends where the head begins, and the game lets the head sink into things; the skull is a ball here
 			if ( part.End == "j_head" ) body.AddSphere( new Sphere( end + end.Normal * part.Radius, part.Radius + 0.6f ) );
+			// nor has it anything for the hands, which could then be neither hit nor taken hold of
+			if ( part.End.StartsWith( "j_wrist" ) ) body.AddCapsule( new Capsule( end, end + end.Normal * HandLength, HandRadius ) );
 
 			if ( part.Parent < 0 ) continue;
 			var parent = rig.Bones[bones[part.Parent]].Bind;

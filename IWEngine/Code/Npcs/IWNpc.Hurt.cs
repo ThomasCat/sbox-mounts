@@ -355,6 +355,7 @@ public sealed partial class IWNpc
 	/// </summary>
 	protected override GameObject CreateRagdoll()
 	{
+		if ( Body.IsValid() ) Body.FitRagdoll();
 		var corpse = base.CreateRagdoll();
 		if ( Renderer.GetComponent<ModelPhysics>() is not { } physics ) return corpse;
 		foreach ( var body in physics.Bodies )

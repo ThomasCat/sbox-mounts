@@ -170,10 +170,20 @@ public sealed class IWNpcBody : Component
 		}
 	}
 
+	/// <summary>
+	/// The engine gives him the body he will fall as when he spawns, from the model he has then. He can be given another
+	/// look after that, whose bones may be in another order: the arms would be drawn away from where they really lie.
+	/// </summary>
+	internal void FitRagdoll()
+	{
+		if ( Renderer.IsValid() && !Limp && _ragdoll.IsValid() && _ragdoll.Model != Renderer.Model ) _ragdoll.Model = Renderer.Model;
+	}
+
 	protected override void OnUpdate()
 	{
 		if ( !Renderer.IsValid() || Rig is null || _pose is null ) return;
 		if ( Limp ) { DropHeld(); Enabled = false; return; }
+		FitRagdoll();
 
 		BarkAsItRuns();
 		float dt = Time.Delta;

@@ -122,6 +122,8 @@ float3 Glow( float2 uv )
 {
 	float2 uv = ( i.vPositionSs.xy - g_vViewportOffset ) * g_vInvViewportSize;
 	float4 frame = g_tColorBuffer.SampleLevel( g_sPointClamp, uv, 0 );
-	float3 graded = saturate( Film( ToStored( frame.rgb ) ) );
+	// the game grades a frame that never passes white. Brighter than that, the tint would run on past its light end and
+	// turn white-hot things, such as the physgun's beam, purple
+	float3 graded = saturate( Film( saturate( ToStored( frame.rgb ) ) ) );
 	return float4( ToLinear( saturate( graded + Glow( uv ) ) ), frame.a );
 }
