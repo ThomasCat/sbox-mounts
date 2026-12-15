@@ -18,6 +18,8 @@ public sealed partial class Cod4Weapon : IScenePhysicsEvents
 	TimeUntil _handsFree;
 	// when the knife reaches what it is swung at
 	TimeUntil? _knifeLands;
+	// whether it is the knife that has them
+	bool _knifing;
 
 	internal bool Busy => _handsFree > 0;
 
@@ -54,6 +56,7 @@ public sealed partial class Cod4Weapon : IScenePhysicsEvents
 		// as with firing, a sprint under way does not carry on afterwards until run is pressed afresh
 		_sprintBroken = true;
 		_handsFree = time;
+		_knifing = role is "melee" or "melee_charge";
 		SetNextFire( time );
 		ViewModel?.GetComponent<Cod4WeaponView>()?.Play( role, next );
 		HandSound( sound ?? role );

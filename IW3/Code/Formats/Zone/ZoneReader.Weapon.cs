@@ -37,6 +37,10 @@ public sealed class WeaponData
 	public float SpreadMin, SpreadMax;
 	/// <summary>How far the spread opens with each shot, as a share of its range, and how fast it settles.</summary>
 	public float SpreadFireAdd, SpreadDecay;
+	/// <summary>The spread crouched, at rest and at most, and how many times faster it settles then.</summary>
+	public float CrouchSpreadMin, CrouchSpreadMax, CrouchSpreadDecay;
+	/// <summary>How fast turning and moving open the spread.</summary>
+	public float SpreadTurnAdd, SpreadMoveAdd;
 	/// <summary>Aiming down the sights: the view's field of view, the spread, and the seconds it takes to raise and lower.</summary>
 	public float AimFov, AimSpread, AimInTime, AimOutTime;
 	/// <summary>The material a scope fills the screen with once raised, and its size on a 640 by 480 screen.</summary>
@@ -176,6 +180,11 @@ public static partial class ZoneReader
 			SpreadMax = zone.F32( weapon + 0x45C ),
 			SpreadDecay = zone.F32( weapon + 0x468 ),
 			SpreadFireAdd = zone.F32( weapon + 0x46C ),
+			CrouchSpreadMin = zone.F32( weapon + 0x454 ),
+			CrouchSpreadMax = zone.F32( weapon + 0x460 ),
+			SpreadTurnAdd = zone.F32( weapon + 0x470 ),
+			SpreadMoveAdd = zone.F32( weapon + 0x474 ),
+			CrouchSpreadDecay = zone.F32( weapon + 0x478 ),
 			AimFov = zone.F32( weapon + 0x424 ),
 			AimOverlay = Asset( XAssetType.Material, 0x430 ),
 			AimOverlayWidth = zone.F32( weapon + 0x440 ),

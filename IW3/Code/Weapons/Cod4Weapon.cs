@@ -123,9 +123,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		if ( held && Holder is PlayerController player )
 			_motion.Update( info.Data, Time.Delta, player.EyeAngles, player.Velocity, player.IsOnGround, player.IsDucking, Aim, Scene.PhysicsWorld.Gravity.Length, Sprinting );
 
-		// sights steady the shot
-		float hip = MathF.Max( info.Data.SpreadMin, 0.01f );
-		SpreadScale = MathX.Lerp( 1, Math.Clamp( info.Data.AimSpread / hip, 0, 1 ), Aim );
+		if ( IsActive && Holder is PlayerController shooter ) UpdateSpread( shooter, info.Data );
 
 		if ( ViewModel.IsValid() && ViewModel.GetComponent<SkinnedModelRenderer>() is { } hands )
 			hands.RenderOptions.Overlay = !Scoped;
@@ -207,7 +205,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		{
 			for ( int i = 0; i < volley.Length; i++ )
 			{
-				var ray = aim with { Forward = aim.Forward.WithAimCone( spread.x, spread.y ) };
+				var ray = aim with { Forward = Stray( aim.Forward, spread.x / 2 ) };
 				var look = BulletTrace( ray, config.Range, config.Radius ).Run();
 				_bulletRay = ray;
 				var tr = ShootBullets( 1, Vector2.Zero, config.Range, config.Radius, BulletDamage( info.Data, look ), config.Force )[0];
@@ -217,6 +215,7 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		finally { _bulletRay = null; }
 
 		TimeSinceShoot = 0;
+		OpenSpreadForShot( info.Data );
 		ShootEffects( volley );
 	}
 
@@ -338,11 +337,12 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 
 	/// <summary>
 	/// The game's hip cross hair: its side mark image four times, turned to face the middle, as far out as the shot can
-	/// stray, on a 640 by 480 screen. It shrinks to half as the sights come up and is gone once they are.
+	/// stray, on a 640 by 480 screen. It fades to half as it opens, shrinks to half as the sights come up and is gone once
+	/// they are.
 	/// </summary>
 	void DrawCrosshair( WeaponData data )
 	{
-		if ( !Scene.Camera.IsValid() || Aim >= 1 || data.ReticleSideSize <= 0 ) return;
+		if ( !Scene.Camera.IsValid() || Aim >= 1 || data.ReticleSideSize <= 0 || CrosshairAway ) return;
 		var marks = SideMarks( data.ReticleSide );
 		var screen = Scene.Camera.ScreenRect.Size;
 		float unit = screen.y / 480f;
@@ -357,17 +357,18 @@ public sealed partial class Cod4Weapon : BaseCombatWeapon
 		float gap = MathF.Max( data.ReticleMinOffset * unit, stray ) - size * data.ReticleSidePos;
 		var middle = screen / 2;
 		var hud = Scene.Camera.Hud;
+		var color = Color.White.WithAlpha( MathF.Max( 1 - _spread, 0.5f ) );
 		if ( marks is null )
 		{
 			// no image: its line, a third as wide as it is long
 			foreach ( var way in (Vector2[])[new( 1, 0 ), new( -1, 0 ), new( 0, 1 ), new( 0, -1 )] )
-				hud.DrawLine( middle + way * gap, middle + way * (gap + size * 0.75f), MathF.Max( 1, size / 3 ), Color.White );
+				hud.DrawLine( middle + way * gap, middle + way * (gap + size * 0.75f), MathF.Max( 1, size / 3 ), color );
 			return;
 		}
-		hud.DrawTexture( marks[0], new Rect( middle.x - size / 2, middle.y - gap - size, size, size ) );
-		hud.DrawTexture( marks[1], new Rect( middle.x + gap, middle.y - size / 2, size, size ) );
-		hud.DrawTexture( marks[2], new Rect( middle.x - size / 2, middle.y + gap, size, size ) );
-		hud.DrawTexture( marks[3], new Rect( middle.x - gap - size, middle.y - size / 2, size, size ) );
+		hud.DrawTexture( marks[0], new Rect( middle.x - size / 2, middle.y - gap - size, size, size ), color );
+		hud.DrawTexture( marks[1], new Rect( middle.x + gap, middle.y - size / 2, size, size ), color );
+		hud.DrawTexture( marks[2], new Rect( middle.x - size / 2, middle.y + gap, size, size ), color );
+		hud.DrawTexture( marks[3], new Rect( middle.x - gap - size, middle.y - size / 2, size, size ), color );
 	}
 
 	static readonly Dictionary<string, Texture[]> _sideMarks = [];
@@ -596,6 +597,8 @@ public sealed class Cod4WeaponView : BaseWeaponModel
 	List<(float Time, string Alias)> _notes;
 	int _note;
 
+	/// <summary>Whether a magazine or a round is going in, rather than the hands getting ready for it or finishing.</summary>
+	internal bool Reloading => _role is "reload" or "reload_empty";
 	/// <summary>Whether a sprint animation is playing: going into the sprint, running, or coming out of it.</summary>
 	internal bool Sprinting => _role is "sprint_in" or "sprint_loop" or "sprint_out";
 
