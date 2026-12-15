@@ -30,7 +30,7 @@ public struct IwSkinVertex
 
 public sealed partial class Mw2Mount
 {
-	const string Shader = "shaders/iw4/generic.shader";
+	internal const string Shader = "shaders/iw4/generic.shader";
 
 	/// <summary>
 	/// Draws what a level is made of, lit by its baked light alone. It has none of the engine's lighting, which makes it a
@@ -98,7 +98,14 @@ public sealed partial class Mw2Mount
 		else if ( data.Blend ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		if ( data.TwoSided ) material.SetFeature( "F_RENDER_BACKFACES", 1 );
 		if ( data.DepthOffset > 0 ) material.Set( "g_flDepthOffset", (float)data.DepthOffset );
+		if ( data.Scroll is { } scroll ) material.Set( "g_vScroll", new Vector3( scroll[0], scroll[1], scroll[2] ) );
 		if ( data.Unlit ) material.Set( "g_flUnlit", 1f );
+		if ( data.GlowFace is { } face && data.GlowEdge is { } edge )
+		{
+			material.Set( "g_flUnlit", 1f );
+			material.Set( "g_vGlowFace", new Vector3( face[0], face[1], face[2] ) );
+			material.Set( "g_vGlowEdge", new Vector3( edge[0], edge[1], edge[2] ) );
+		}
 		if ( data.Falloff ) material.Set( "g_flFalloff", 1f );
 		if ( data.Reflex )
 		{

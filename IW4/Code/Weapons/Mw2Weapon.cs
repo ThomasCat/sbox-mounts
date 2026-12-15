@@ -36,6 +36,8 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 			_ => (3, WeaponHolds.Rifle),
 		};
 
+		if ( Streak is not null ) { SetupStreak( w ); return; }
+
 		UsesAmmo = UsesClips = true;
 		ClipMaxSize = w.ClipSize;
 		StartingAmmo = Math.Max( 0, w.StartAmmo );
@@ -77,7 +79,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 		if ( ContentMount is null ) await Sandbox.Mounting.Directory.Mount( MountName );
 		if ( !IsValid || ContentMount is not { } mount || Info is not { } info ) return;
 		if ( info.Data.Thrown is not null ) mount.ReadyThrown( info.Data.Thrown );
-		PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( mount.ResourcePath( Mw2Mount.AmmoPath( mount.AmmoName( info.Data ) ), "" ) );
+		if ( Streak is null ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( mount.ResourcePath( Mw2Mount.AmmoPath( mount.AmmoName( info.Data ) ), "" ) );
 		if ( DisplayIcon is not { IsError: false } ) DisplayIcon = mount.WeaponIcon( info.Data );
 	}
 
@@ -85,6 +87,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	{
 		base.OnUpdate();
 		AddReloadAmmo();
+		SendRide();
 		if ( GetComponent<ModelRenderer>( true ) is { } loose ) loose.Enabled = !IsHeld;
 		ShowThrown();
 		UpdateAim();
@@ -348,6 +351,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	/// </summary>
 	void DrawCrosshair( WeaponData data )
 	{
+		if ( AtTablet ) return;
 		if ( data.Thrown is not null ) { DrawThrowMark( data ); return; }
 		if ( !Scene.Camera.IsValid() || Aim >= 1 || data.ReticleSideSize <= 0 || CrosshairAway ) return;
 		var marks = SideMarks( data.ReticleSide );
@@ -571,7 +575,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	{
 		DestroyWorldModel();
 		if ( !HolderRenderer.IsValid() || ContentMount is not { } mount || Info is not { } info ) return;
-		var model = Model.Load( mount.ResourcePath( mount.ModelPath( info.Data.HeldModel ), ".vmdl" ) );
+		var model = Model.Load( mount.ResourcePath( mount.ModelPath( Mw2Mount.HeldModel( info.Data ) ), ".vmdl" ) );
 		if ( !model.IsValid() || model.IsError ) return;
 
 		var go = new GameObject( HolderRenderer.GetBoneObject( HoldBone ) ?? GameObject, true, DisplayName );
@@ -584,6 +588,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	protected override void OnDestroy()
 	{
 		DestroyWorldModel();
+		if ( IsActive || _outline.IsValid() ) StopStreak();
 		base.OnDestroy();
 	}
 }

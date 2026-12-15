@@ -59,7 +59,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Mw2Mount>
 		if ( bones.Count > 255 ) return null;
 
 		// a grenade is gone from the hand once it has been thrown
-		float left = weapon is { IsGrenade: true, Thrown: { } thrown } ? thrown.Delay : float.MaxValue;
+		float left = weapon is { Thrown: { } thrown } && (weapon.IsGrenade || Streaks.Of( weaponName )?.Use == StreakUse.Marker) ? thrown.Delay : float.MaxValue;
 		var held = gun.Bones.Select( b => b.Name ).ToHashSet();
 
 		foreach ( var surface in hands.Surfaces ) surface.BoneIndices ??= new byte[surface.VertexCount * 4];

@@ -9,6 +9,8 @@ public sealed class Mw2Glass : Component, Component.IDamageable
 {
 	/// <summary>The game's glass_damageToWeaken, glass_damageToDestroy and glass_radiusDamageMultiplier.</summary>
 	const float CrackDamage = 25, BreakDamage = 100, BlastScale = 4;
+	/// <summary>How far behind a pane another still takes the same bullet: the two sheets of a double window.</summary>
+	const float NextPane = 24;
 	/// <summary>How many units of cracked glass its material covers once (glass_shattered_scale).</summary>
 	const float CrackedScale = 48;
 
@@ -63,6 +65,7 @@ public sealed class Mw2Glass : Component, Component.IDamageable
 		if ( !Networking.IsHost || _broken || damage.Damage <= 0 ) return;
 		bool blast = damage.Tags.Has( "explosion" ) || damage.Tags.Has( "blast" );
 		_taken += damage.Tags.Has( "melee" ) ? BreakDamage : damage.Damage * (blast ? BlastScale : 1);
+		if ( !blast ) GoThrough( damage );
 
 		if ( _taken >= BreakDamage )
 		{
@@ -78,6 +81,22 @@ public sealed class Mw2Glass : Component, Component.IDamageable
 			Cracked = true;
 			PlayAlias( "glass_pane_shatter", damage.Position == default ? WorldPosition : damage.Position );
 		}
+	}
+
+	/// <summary>
+	/// Bullets go through glass. Without this the far sheet of a double window could only be broken from its own side for as
+	/// long as the near one stood.
+	/// </summary>
+	void GoThrough( in DamageInfo damage )
+	{
+		if ( damage.Position == default ) return;
+		var way = (damage.Position - damage.Origin).Normal;
+		if ( way.IsNearZeroLength ) return;
+		var next = Scene.Trace.Ray( damage.Position, damage.Position + way * NextPane ).WithoutTags( "trigger", "playerclip", "player", "playercontroller" ).IgnoreGameObjectHierarchy( GameObject ).Run();
+		if ( !next.Hit || next.GameObject?.GetComponent<Mw2Glass>() is not { } pane ) return;
+		var on = new DamageInfo { Damage = damage.Damage, Attacker = damage.Attacker, Weapon = damage.Weapon, Origin = damage.Origin, Position = next.EndPosition };
+		foreach ( var tag in damage.Tags ) on.Tags.Add( tag );
+		pane.OnDamage( on );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]

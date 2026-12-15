@@ -63,9 +63,20 @@ public sealed class Mw2Ambience : Component
 		return handle;
 	}
 
-	// the game neither muffles a sound behind a wall nor with distance
+	/// <summary>Has a sound heard the same wherever the listener is.</summary>
+	internal static SoundHandle InHead( SoundHandle handle )
+	{
+		if ( handle is null ) return null;
+		handle.SpacialBlend = 0;
+		handle.DistanceAttenuation = false;
+		Plain( handle );
+		return handle;
+	}
+
+	// the game neither muffles a sound behind a wall nor with distance, and nothing coming closer sounds higher in it
 	static void Plain( SoundHandle handle )
 	{
+		handle.DopplerScale = 0;
 		handle.OcclusionEnabled = false;
 		handle.ReverbEnabled = false;
 		handle.AirAbsorption = false;

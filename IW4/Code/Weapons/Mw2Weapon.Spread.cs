@@ -103,6 +103,7 @@ public sealed partial class Mw2Weapon : PlayerController.IEvents
 		_lastAim = null;
 		_lastHealth = 0;
 		_drawn = DeployTime;
+		WatchHands();
 		base.OnEquipped();
 		QuickEquip();
 	}

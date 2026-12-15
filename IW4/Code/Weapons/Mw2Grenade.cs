@@ -25,7 +25,9 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 
 	WeaponInfo _info;
 	ThrowData Thrown => (_info ??= Mw2Weapon.ContentMount?.GetWeaponInfo( WeaponName ))?.Data.Thrown;
-	bool IsCharge => Thrown is { Timed: false };
+	/// <summary>Smoke that marks where an airdrop is to come down.</summary>
+	StreakInfo Marks => Streaks.Of( WeaponName );
+	bool IsCharge => Thrown is { Timed: false } && Marks is null;
 
 	Vector3 _velocity, _normal = Vector3.Up;
 	Angles _angles;
@@ -115,6 +117,7 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 			GameObject.Destroy();
 			return;
 		}
+		if ( Marks is { } streak && _still && _lain > thrown.Fuse ) { Signal( streak, thrown ); return; }
 		if ( _blow is { } blow && blow <= 0 || _fuse <= 0 && (thrown.Timed || !_still) )
 		{
 			Explode( thrown );
@@ -357,6 +360,30 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void HearTrip() => Mw2Weapon.ContentMount?.PlaySound( "claymore_activated", WorldPosition );
 
+	/// <summary>It lies where it came to rest, gives off its smoke, and what was asked for comes to it.</summary>
+	void Signal( StreakInfo streak, ThrowData thrown )
+	{
+		_gone = true;
+		ShowSignal();
+		StreakCalls.Call( Scene, streak.Kind, Thrower, WorldPosition, 0 );
+		_ = BurnOut();
+
+		async Task BurnOut()
+		{
+			const float smokes = 20;
+			await Task.DelaySeconds( smokes );
+			if ( IsValid ) GameObject.Destroy();
+		}
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void ShowSignal()
+	{
+		if ( Thrown is not { } thrown || Mw2Weapon.ContentMount is not { } mount ) return;
+		Mw2Fx.Play( Scene, thrown.BlastEffect, new Transform( WorldPosition, Rotation.LookAt( Vector3.Up ) ) );
+		mount.PlaySound( thrown.BlastSound, WorldPosition );
+	}
+
 	// ---- the blast ---------------------------------------------------------------------------
 
 	void Explode( ThrowData thrown )
@@ -441,7 +468,7 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		return !trace.Run().Hit;
 	}
 
-	static BBox BoundsOf( GameObject go )
+	internal static BBox BoundsOf( GameObject go )
 	{
 		if ( go.GetComponent<PlayerController>() is { } player )
 			return new BBox( go.WorldPosition + new Vector3( -15, -15, 0 ), go.WorldPosition + new Vector3( 15, 15, player.CurrentHeight ) );
@@ -552,7 +579,8 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		}
 
 		if ( thrown.HasDetonator && Thrower.IsValid() && Thrower.GetComponent<PlayerController>() is { IsProxy: false } ) ListenForTaps();
-		if ( !IsCharge && thrown.Blast is BlastKind.Grenade or BlastKind.Flashbang ) DrawWarning( thrown, mount );
+		// the smoke that marks where a delivery goes is nothing to run from
+		if ( !IsCharge && Marks is null && thrown.Blast is BlastKind.Grenade or BlastKind.Flashbang ) DrawWarning( thrown, mount );
 	}
 
 	/// <summary>The game's other way to set off C4: use, tapped twice.</summary>

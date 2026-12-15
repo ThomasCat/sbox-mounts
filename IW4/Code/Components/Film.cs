@@ -70,7 +70,7 @@ public sealed class Mw2Film : BasePostProcess<Mw2Film>
 		if ( _asked != (VisionOverride ?? "") && Mw2Weapon.ContentMount is { } mount ) Apply( mount );
 		if ( !FilmEnabled && GlowIntensity <= 0 ) return;
 		// night vision goggles show the world by their own grading in place of this
-		if ( Mw2NightVision.Shows( Camera ) ) return;
+		if ( Mw2NightVision.Shows( Camera ) || Mw2RideView.Shows( Camera ) ) return;
 
 		_shader ??= Material.FromShader( "shaders/iw4/film.shader" );
 		if ( _shader is null ) return;
@@ -127,5 +127,27 @@ sealed class VisionSettings
 		s.GlowDesaturation = Number( "r_glowBloomDesaturation", 0 );
 		s.GlowRadius = Number( "r_glowRadius0", 6 );
 		return s;
+	}
+
+	/// <summary>Part of the way from one to another.</summary>
+	public static VisionSettings Between( VisionSettings from, VisionSettings to, float share )
+	{
+		if ( share >= 1 ) return to;
+		float Mix( float a, float b ) => MathX.Lerp( a, b, share );
+		return new VisionSettings
+		{
+			Film = from.Film || to.Film,
+			Desaturation = Mix( from.Desaturation, to.Desaturation ),
+			DesaturationDark = Mix( from.DesaturationDark, to.DesaturationDark ),
+			Contrast = Mix( from.Contrast, to.Contrast ),
+			Brightness = Mix( from.Brightness, to.Brightness ),
+			GlowCutoff = Mix( from.GlowCutoff, to.GlowCutoff ),
+			GlowIntensity = Mix( from.GlowIntensity, to.GlowIntensity ),
+			GlowDesaturation = Mix( from.GlowDesaturation, to.GlowDesaturation ),
+			GlowRadius = Mix( from.GlowRadius, to.GlowRadius ),
+			DarkTint = Vector3.Lerp( from.DarkTint, to.DarkTint, share ),
+			MediumTint = Vector3.Lerp( from.MediumTint, to.MediumTint, share ),
+			LightTint = Vector3.Lerp( from.LightTint, to.LightTint, share ),
+		};
 	}
 }

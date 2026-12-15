@@ -60,7 +60,13 @@ public sealed class WeaponData
 	/// left lower leg, right and left foot, and the gun.
 	/// </summary>
 	public float[] LocationDamage;
-	public int ExplosionRadius, ExplosionDamage, ProjectileSpeed;
+	public int ExplosionRadius, ExplosionDamage, ExplosionMinDamage, ProjectileSpeed;
+	/// <summary>What is seen of its shells on their way and as they go off, and what is heard of that.</summary>
+	public string ShellTrail, ShellBlast, ShellSound;
+	/// <summary>The streak its bullets draw, if any.</summary>
+	public TracerData Tracer;
+	/// <summary>Which of the game's sets of impact effects its shots have.</summary>
+	public int ImpactRow;
 	/// <summary>Times in seconds.</summary>
 	public float MeleeDelay, MeleeTime;
 	/// <summary>The same for a swing that lunges, and how long the gun takes to come back up after either.</summary>
@@ -148,8 +154,37 @@ public sealed class WeaponData
 	public List<string> HideTags = [];
 }
 
+/// <summary>The streak of light a bullet draws: every how many shots, how fast it goes, how long and wide it is, and its colours from its tail to its head.</summary>
+public sealed class TracerData
+{
+	public string Material;
+	public int Every;
+	public float Speed, Length, Width;
+	public float[][] Colors;
+}
+
 public static partial class ZoneReader
 {
+	static TracerData ReadTracer( Zone zone, uint tracer )
+	{
+		if ( !zone.IsValid( tracer, 0x78 ) ) return null;
+		var data = new TracerData
+		{
+			Material = NameOf( zone, XAssetType.Material, zone.U32( tracer + 8 ) )?.TrimStart( ',' ),
+			Every = zone.I32( tracer + 0x10 ),
+			Speed = zone.F32( tracer + 0x14 ),
+			Length = zone.F32( tracer + 0x18 ),
+			Width = zone.F32( tracer + 0x1C ),
+			Colors = new float[5][],
+		};
+		for ( uint i = 0; i < 5; i++ )
+		{
+			uint at = tracer + 0x28 + i * 16;
+			data.Colors[i] = [zone.F32( at ), zone.F32( at + 4 ), zone.F32( at + 8 ), zone.F32( at + 12 )];
+		}
+		return data.Every > 0 && data.Speed > 0 ? data : null;
+	}
+
 	/// <summary>The places of the animations among a weapon's 37.</summary>
 	static readonly (string Name, uint Index)[] WeaponAnims =
 	[
@@ -244,6 +279,10 @@ public static partial class ZoneReader
 		data.RaiseTime = Seconds( weapon + 0x3D4 );
 		data.ExplosionRadius = I( 0x544 );
 		data.ExplosionDamage = I( 0x54C );
+		data.ExplosionMinDamage = I( 0x550 );
+		data.ShellTrail = Asset( XAssetType.Fx, weapon + 0x5D0 );
+		data.ShellBlast = Asset( XAssetType.Fx, weapon + 0x590 );
+		data.ImpactRow = zone.I32( variant + 0x38 );
 		data.ProjectileSpeed = I( 0x560 );
 		data.OffhandClass = I( 0x68 );
 		data.KnifeModel = Asset( XAssetType.XModel, weapon + 0x2F8 );
@@ -343,6 +382,8 @@ public static partial class ZoneReader
 			uint stub = zone.U32( at );
 			return zone.IsValid( stub, 8 ) && Text( stub ) is { Length: > 0 } alias ? alias : null;
 		}
+		data.ShellSound = SoundAt( weapon + 0x5A0 );
+		data.Tracer = ReadTracer( zone, zone.U32( weapon + 0x788 ) );
 		foreach ( var (name, offset) in WeaponSounds )
 			if ( SoundAt( weapon + offset ) is { } alias ) data.Sounds[name] = alias;
 

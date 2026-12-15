@@ -67,6 +67,9 @@ public sealed partial class Mw2Mount
 	/// </summary>
 	bool IsUsable( WeaponData w )
 	{
+		if ( Streaks.Of( w.Name ) is { } streak )
+			return Has( XAssetType.XModel, w.GunModel ) && Has( XAssetType.XModel, w.HandModel ) && Has( XAssetType.XModel, HeldModel( w ) )
+				&& Has( XAssetType.Material, streak.Icon ) && w.Anims.ContainsKey( "idle" );
 		if ( w.Thrown is not null ) { if ( !Thrown.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Thrown.Model ) ) return false; }
 		else if ( w.Kind != WeaponKind.Bullet || w.Inventory != WeaponInventory.Primary || w.ClipSize <= 0 ) return false;
 		else if ( w.Class is WeaponClass.Turret or WeaponClass.NonPlayer or WeaponClass.Item or WeaponClass.Grenade or WeaponClass.RocketLauncher ) return false;
@@ -98,7 +101,17 @@ public sealed partial class Mw2Mount
 	}
 
 	internal static string ViewModelPath( string weapon ) => "viewmodels/" + SafeName( weapon );
-	internal static string PickupPath( string weapon ) => $"entities/items/weapon_{SafeName( weapon )}.prefab";
+	internal static string PickupPath( string weapon ) => Streaks.Of( weapon ) is { } streak ? $"entities/items/{streak.Slug}.prefab" : $"entities/items/weapon_{SafeName( weapon )}.prefab";
+
+	/// <summary>
+	/// What lies in the world for a weapon, and is seen in the hands of others. The game has nothing for the button most
+	/// killstreaks are called in with, which to its holder is C4's, so that is what others see.
+	/// </summary>
+	internal static string HeldModel( WeaponData w )
+	{
+		if ( Streaks.Of( w.Name ) is not { } streak || !string.IsNullOrEmpty( w.WorldModel ) ) return w.HeldModel;
+		return streak.Use == StreakUse.Marker ? w.Thrown?.Model : "weapon_c4";
+	}
 	internal static string AmmoPath( string ammo ) => $"ammo/{AmmoIdent( ammo )}.ammo";
 
 	void MountWeapons( MountContext context )
@@ -111,6 +124,12 @@ public sealed partial class Mw2Mount
 			var pickup = new WeaponPickupLoader( w.Name );
 			pickup.Tags.Add( "weapon" );
 			context.Add( ResourceType.PrefabFile, PickupPath( w.Name ), pickup );
+			if ( Streaks.Of( w.Name ) is { } streak )
+			{
+				// called in as often as wanted: there is nothing to run out of
+				context.Add( ResourceType.Model, StreakCardLoader.PathOf( streak ), new StreakCardLoader( streak ) { Flags = ResourceFlags.DeveloperOnly } );
+				continue;
+			}
 
 			var rounds = AmmoName( w );
 			var ident = AmmoIdent( rounds );
@@ -167,6 +186,7 @@ public sealed partial class Mw2Mount
 	/// <summary>The game names weapons by a key into its localised strings.</summary>
 	string WeaponTitle( WeaponData data )
 	{
+		if ( Streaks.Of( data.Name ) is { } streak ) return streak.Title;
 		if ( data.DisplayName is not null && _weaponTitles.TryGetValue( data.DisplayName, out var title ) && !string.IsNullOrWhiteSpace( title ) )
 			return title;
 		return data.Name.Replace( '_', ' ' ).ToUpperInvariant();
@@ -202,7 +222,6 @@ public sealed partial class Mw2Mount
 		return files.Length == 0 ? null : files[Game.Random.Int( 0, files.Length - 1 )];
 	}
 
-	/// <summary>The image a weapon is shown as in menus.</summary>
 	/// <summary>The picture a flat material shows, such as a scope's overlay.</summary>
 	internal Texture MaterialImage( string name )
 	{
@@ -210,8 +229,10 @@ public sealed partial class Mw2Mount
 		return material?.ColorMap is { Length: > 0 } image ? LoadImage( image ) : null;
 	}
 
+	/// <summary>The image a weapon is shown as in menus.</summary>
 	internal Texture WeaponIcon( WeaponData data )
 	{
+		if ( Streaks.Of( data.Name ) is { } streak ) return MaterialImage( streak.Icon );
 		var material = GetMaterialData( data.HudIcon ?? data.KillIcon );
 		return material?.ColorMap is { Length: > 0 } image ? LoadImage( image ) : null;
 	}
@@ -231,7 +252,7 @@ sealed class WeaponPickupLoader( string weaponName ) : ResourceLoader<Mw2Mount>
 	{
 		var info = Host.GetWeaponInfo( weaponName );
 		if ( info is null ) return null;
-		var modelPath = Host.ResourcePath( Host.ModelPath( info.Data.HeldModel ), ".vmdl" );
+		var modelPath = Host.ResourcePath( Host.ModelPath( Mw2Mount.HeldModel( info.Data ) ), ".vmdl" );
 
 		var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", info.Title ).WithMetadata( "PreviewModel", modelPath );
 		using ( builder.Scope() )
@@ -251,8 +272,28 @@ sealed class WeaponPickupLoader( string weaponName ) : ResourceLoader<Mw2Mount>
 			hull.Scale = bounds.Size.ComponentMax( new Vector3( 2 ) );
 			hull.Center = bounds.Center;
 			root.AddComponent<Rigidbody>();
+			if ( Streaks.Of( weaponName ) is { } streak ) AddCard( root, streak, bounds );
 		}
 		return _prefab = builder.Create();
+	}
+
+	/// <summary>
+	/// The killstreak's picture above the weapon, and a camera between the two looking up at it, which is where the spawn
+	/// menu takes its picture of the weapon from.
+	/// </summary>
+	void AddCard( GameObject root, StreakInfo streak, BBox bounds )
+	{
+		const float distance = 18;
+		var card = new GameObject( root, true, "picture" );
+		card.LocalPosition = bounds.Center.WithZ( bounds.Maxs.z + distance + 1 );
+		card.AddComponent<ModelRenderer>().Model = Model.Load( Host.ResourcePath( StreakCardLoader.PathOf( streak ), ".vmdl" ) );
+		card.AddComponent<Mw2StreakCard>();
+
+		var eye = new GameObject( root, true, "picture camera" );
+		eye.LocalPosition = bounds.Center.WithZ( bounds.Maxs.z + 1 );
+		eye.LocalRotation = Rotation.LookAt( Vector3.Up, Vector3.Forward );
+		eye.AddComponent<ThumbnailCamera>().FieldOfView = 2 * MathF.Atan( StreakCardLoader.Size / 2 / distance ).RadianToDegree();
+		eye.AddComponent<Mw2StreakCard>();
 	}
 
 	protected override void Shutdown()

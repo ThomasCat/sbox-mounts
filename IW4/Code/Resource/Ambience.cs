@@ -74,8 +74,29 @@ public sealed partial class Mw2Mount
 	}
 
 	/// <summary>Plays one of a level's sounds at a place in it.</summary>
-	internal SoundHandle PlayAt( string alias, string map, Vector3 position )
+	internal SoundHandle PlayAt( string alias, string map, Vector3 position ) => PlayAll( alias, map, position ).FirstOrDefault();
+
+	/// <summary>
+	/// Plays a sound with all those its alias has the game play along with it, at a place or, without one, in the head. The
+	/// first is the alias's own, and null if there is nothing to be heard of that one. What is played along is left out where
+	/// it goes round and round, as nobody would stop it, and where it would be too far off to hear.
+	/// </summary>
+	internal List<SoundHandle> PlayAll( string alias, string map, Vector3? at = null )
 	{
-		return PickAlias( alias, map ) is { } sound ? Mw2Ambience.Place( PlayAlias( sound, 1 ), sound, position ) : null;
+		var started = new List<SoundHandle>();
+		var done = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		while ( !string.IsNullOrEmpty( alias ) && done.Add( alias ) && PickAlias( alias, map ) is { } sound )
+		{
+			alias = sound.Secondary;
+			if ( done.Count > 1 && (sound.Loops || at is { } far && far.Distance( Sound.Listener.Position ) > sound.MaxDistance) ) continue;
+			var handle = PlayAlias( sound, 1 );
+			started.Add( at is { } place ? Mw2Ambience.Place( handle, sound, place ) : Mw2Ambience.InHead( handle ) );
+		}
+		return started;
 	}
+
+	readonly ConcurrentDictionary<string, VehicleSounds> _vehicleSounds = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>The engine sounds of one of the game's vehicles.</summary>
+	internal VehicleSounds EngineOf( string vehicle ) => vehicle is not null && _vehicleSounds.TryGetValue( vehicle, out var sounds ) ? sounds : null;
 }

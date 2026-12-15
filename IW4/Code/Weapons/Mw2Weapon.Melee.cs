@@ -39,7 +39,12 @@ public sealed partial class Mw2Weapon : IScenePhysicsEvents
 			Stab( player, info.Data );
 		}
 		if ( _knifeLands is not null ) TurnToTarget( player );
-		if ( info.Data.Thrown is { } thrown ) WorkThrow( player, info, thrown );
+		if ( Streak is not null )
+		{
+			WorkStreak( player, info );
+			if ( AtTablet ) return;
+		}
+		else if ( info.Data.Thrown is { } thrown ) WorkThrow( player, info, thrown );
 		if ( WorkOffhand( info ) ) return;
 		if ( KeyPressed( MeleeKey ) ) Melee( player, info );
 		else if ( KeyPressed( NightVisionKey ) ) ToggleGoggles( player, info );
@@ -51,6 +56,7 @@ public sealed partial class Mw2Weapon : IScenePhysicsEvents
 		_lungeSpeed = 0;
 		_handsFree = 0;
 		StopThrow();
+		StopStreak();
 		StopOffhand();
 		base.OnHolstered();
 	}

@@ -183,14 +183,21 @@ public sealed partial class Mw2Mount : BaseGameMount
 						var (type, address) = zone.Loaded[at];
 						if ( type is XAssetType.RawFile or XAssetType.ClipMapSp or XAssetType.ClipMapMp or XAssetType.MapEnts ) NoteProps( zone, type, address, zone.AssetName( type, address ) );
 						if ( type is not (XAssetType.XModel or XAssetType.Material or XAssetType.Image or XAssetType.LoadedSound or XAssetType.GfxWorld
-							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset) ) continue;
+							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset or XAssetType.Font or XAssetType.Vehicle) ) continue;
 						var name = zone.AssetName( type, address );
 						// of the raw files, only the levels' vision settings are looked up by name
 						if ( type == XAssetType.RawFile && name?.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) != true ) continue;
 						if ( string.IsNullOrEmpty( name ) || name[0] == ',' ) continue;
+						NoteWords( zone, type, address, name );
+						if ( type == XAssetType.Font ) continue;
+						if ( type == XAssetType.Vehicle )
+						{
+							_vehicleSounds.TryAdd( name, ZoneReader.ReadVehicleSounds( zone, address ) );
+							continue;
+						}
 						if ( type == XAssetType.Localize )
 						{
-							// only the names of weapons are wanted
+							// besides the words for the screen, only the names of weapons are wanted
 							if ( name.StartsWith( "WEAPON_", StringComparison.Ordinal ) && zone.IsValid( zone.U32( address ) ) )
 								_weaponTitles.TryAdd( name, zone.String( zone.U32( address ) ) );
 							continue;
@@ -529,6 +536,9 @@ public sealed partial class Mw2Mount : BaseGameMount
 		_aliasSounds.Clear();
 		_sharedSounds.Clear();
 		_impacts = null;
+		Mw2Radar.Forget();
+		Mw2RideView.Forget();
+		ForgetWords();
 
 		_materialData.Clear();
 		_fallbackMaterial = null;
@@ -547,6 +557,7 @@ public sealed partial class Mw2Mount : BaseGameMount
 		_shapes.Clear();
 		_presets.Clear();
 
+		_vehicleSounds.Clear();
 		_weaponData.Clear();
 		_weaponTitles.Clear();
 		_weaponInfo.Clear();

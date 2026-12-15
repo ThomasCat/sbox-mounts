@@ -96,7 +96,7 @@ public sealed partial class Mw2Weapon
 
 			case ThrowStage.Hold:
 				if ( Cook( player, thrown ) || now < thrown.HoldTime || held ) return;
-				_throwLast = Ammo1 <= 1;
+				_throwLast = UsesAmmo && Ammo1 <= 1;
 				Begin( ThrowStage.Throw );
 				if ( !(_throwLast && view?.Play( "fire_last" ) == true) ) view?.Play( "fire" );
 				PostWeaponEvent( WeaponEvents.Attack );
@@ -136,6 +136,13 @@ public sealed partial class Mw2Weapon
 	void Finish()
 	{
 		_throw = ThrowStage.None;
+		if ( Streak is not null )
+		{
+			// the next smoke comes out as the first did
+			ViewModel?.GetComponent<Mw2WeaponView>()?.Play( "raise" );
+			_handsFree = MathF.Max( DeployTime, 0.1f );
+			return;
+		}
 		if ( !IsGrenade ) return;
 		if ( OffhandThrow ) { BackToWeapon(); return; }
 		_raised = 0;
@@ -181,6 +188,7 @@ public sealed partial class Mw2Weapon
 		var body = holder.GameObject;
 		if ( position.Distance( body.WorldPosition ) > 256 ) position = AimRay.Position;
 		velocity = velocity.ClampLength( MathF.Abs( thrown.Speed ) + MathF.Abs( thrown.SpeedUp ) + MathF.Abs( thrown.SpeedForward ) + 2000 );
+		if ( Streak is not null && Refused( body ) ) return;
 		Mw2Grenade.Throw( Scene, info, body, position, velocity, Math.Clamp( fuse, 0, thrown.Fuse ) );
 	}
 
@@ -194,7 +202,7 @@ public sealed partial class Mw2Weapon
 	/// <summary>Some things are set standing still.</summary>
 	void StandStill()
 	{
-		if ( IsProxy || _throw is not (ThrowStage.Hold or ThrowStage.Throw) || Info?.Data.Thrown is not { HoldsStill: true } ) return;
+		if ( !AtTablet && (IsProxy || _throw is not (ThrowStage.Hold or ThrowStage.Throw) || Info?.Data.Thrown is not { HoldsStill: true }) ) return;
 		if ( Holder is not PlayerController player || !player.Body.IsValid() || !player.IsOnGround ) return;
 		player.WishVelocity = Vector3.Zero;
 		player.Body.Velocity = player.GroundVelocity.WithZ( player.Body.Velocity.z );

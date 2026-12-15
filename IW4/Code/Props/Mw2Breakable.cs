@@ -154,10 +154,11 @@ public sealed class Mw2Breakable : Component, Component.IDamageable, Component.I
 
 			case PropKind.Breakable:
 				Taken += damage.Damage;
-				// the game gives a plate health for two or three shots, the first of which throws it out of sight, and a
-				// suitcase health for three to nine; here any shot, blow or blast is enough, and only knocks wear them down
+				// the game gives a plate health for two or three shots, the first of which throws it out of sight, a suitcase
+				// health for three to nine, and a cardboard box or a potted plant for two or three; here any shot, blow or
+				// blast is enough, and only knocks wear them down
 				bool knock = damage.Tags.Has( "impact" ) || damage.Tags.Has( "physics" );
-				if ( Taken < BreakHealth && (!(IsPlate || IsLuggage) || knock) ) return;
+				if ( Taken < BreakHealth && (!(IsPlate || IsLuggage || IsFlimsy) || knock) ) return;
 				Broken = true;
 				Shatter( WorldTransform.WithScale( 1 ) );
 				GameObject.Destroy();
@@ -166,6 +167,10 @@ public sealed class Mw2Breakable : Component, Component.IDamageable, Component.I
 	}
 
 	bool IsPlate => BreakHealth < float.MaxValue && ModelName?.StartsWith( "com_plate_round", StringComparison.OrdinalIgnoreCase ) == true;
+
+	/// <summary>A box of cardboard or paper, or a plant in its pot.</summary>
+	bool IsFlimsy => BreakHealth < float.MaxValue
+		&& ((string[])["com_cardboardbox", "com_copypaper", "com_potted_"]).Any( p => ModelName?.StartsWith( p, StringComparison.OrdinalIgnoreCase ) == true );
 
 	bool IsLuggage => BreakHealth < float.MaxValue && IsLuggageModel;
 

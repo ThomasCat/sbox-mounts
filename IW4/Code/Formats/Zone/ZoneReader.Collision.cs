@@ -24,6 +24,8 @@ public sealed class ClipMapData
 	public int[] Indices = [];
 	/// <summary>What each triangle is made of.</summary>
 	public int[] TriangleSurfaces = [];
+	/// <summary>What each triangle stops.</summary>
+	public CollisionKind[] TriangleKinds = [];
 }
 
 public enum CollisionKind { None, Solid, PlayerClip, ShotClip }
@@ -46,6 +48,19 @@ public static class Contents
 
 	public static int SurfaceType( uint surfaceFlags ) => (int)((surfaceFlags >> 20) & 0x1F) is var type && type < SurfaceTypes.Length ? type : 0;
 
+	/// <summary>
+	/// What a collision triangle with these contents stops. Cloth that only stops shots is taken to stop nothing: the game's
+	/// bullets go through it, and a curtain would otherwise keep them from the window behind it. The rest of what only stops
+	/// shots (kerbs, rubble) stays solid, and so does the surface of water, as many levels have nothing under theirs.
+	/// </summary>
+	public static CollisionKind TriangleKind( int contents, int surface )
+	{
+		if ( (contents & Water) != 0 && (contents & PlayerClip) == 0 ) return CollisionKind.Solid;
+		var kind = Kind( contents );
+		if ( kind != CollisionKind.ShotClip ) return kind;
+		return SurfaceTypes[surface] == "cloth" ? CollisionKind.None : CollisionKind.Solid;
+	}
+
 	/// <summary>What something with these contents stops: everything, only players, only shots, or nothing.</summary>
 	public static CollisionKind Kind( int contents )
 	{
@@ -66,12 +81,14 @@ public static partial class ZoneReader
 	{
 		var data = new ClipMapData();
 
-		// materials (0x10): a name, then surface flags at +8
+		// materials (0x10): a name, then surface flags at +8 and contents at +0xC
 		int materialCount = zone.I32( clipMap + 0x28 );
 		uint materials = zone.U32( clipMap + 0x30 );
 		bool hasMaterials = zone.IsValid( materials, 0x10 * materialCount );
 		int MaterialSurface( int index ) => hasMaterials && index >= 0 && index < materialCount ? Contents.SurfaceType( zone.U32( materials + (uint)index * 0x10 + 8 ) ) : 0;
 		bool MaterialLadder( long index ) => hasMaterials && index >= 0 && index < materialCount && (zone.U32( materials + (uint)index * 0x10 + 8 ) & Contents.SurfaceLadder) != 0;
+
+		int MaterialContents( int index ) => hasMaterials && index >= 0 && index < materialCount ? zone.I32( materials + (uint)index * 0x10 + 0xC ) : Contents.Solid;
 
 		// cbrush_t (0x30), then beside them the box around each (0x18) and what each holds
 		int brushCount = zone.U16( clipMap + 0x110 );
@@ -120,6 +137,8 @@ public static partial class ZoneReader
 			// a partition is a run of triangles (16 bytes: their count, the block of vertices at +2, the first triangle at
 			// +4). Indices are 16 bits, so a level with more vertices than those reach counts them from its partition's block
 			data.TriangleSurfaces = new int[triCount];
+			data.TriangleKinds = new CollisionKind[triCount];
+			Array.Fill( data.TriangleKinds, CollisionKind.Solid );
 			int partitionCount = zone.I32( clipMap + 0xE0 ), treeCount = zone.I32( clipMap + 0xF0 );
 			uint partitions = zone.U32( clipMap + 0xE8 ), trees = zone.U32( clipMap + 0xF8 );
 			if ( zone.IsValid( partitions, 16 * partitionCount ) )
@@ -144,8 +163,9 @@ public static partial class ZoneReader
 					int partition = zone.I32( tree + 0x1C );
 					if ( partition < 0 || partition >= partitionCount ) continue;
 					int surface = MaterialSurface( zone.U16( tree + 0xC ) );
+					var kind = Contents.TriangleKind( MaterialContents( zone.U16( tree + 0xC ) ), surface );
 					int count = zone.U8( partitions + (uint)partition * 16 ), first = zone.I32( partitions + (uint)partition * 16 + 4 );
-					for ( int t = first; t < first + count && t >= 0 && t < triCount; t++ ) data.TriangleSurfaces[t] = surface;
+					for ( int t = first; t < first + count && t >= 0 && t < triCount; t++ ) (data.TriangleSurfaces[t], data.TriangleKinds[t]) = (surface, kind);
 				}
 			}
 		}

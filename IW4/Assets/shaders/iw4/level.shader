@@ -37,6 +37,20 @@ struct PixelInput
 // polygon offset, by its level
 float g_flDepthOffset < Default( 0 ); >;
 
+// how fast the pictures slide across the surface, in their own widths and heights a second, and turn about their middle, in
+// radians a second: running water, drifting cloud
+float3 g_vScroll < Default3( 0, 0, 0 ); >;
+
+float2 Scrolled( float2 uv )
+{
+	float turnSin, turnCos;
+	sincos( g_vScroll.z * g_flTime, turnSin, turnCos );
+	float2 middle = uv - 0.5;
+	uv = float2( middle.x * turnCos - middle.y * turnSin, middle.y * turnCos + middle.x * turnSin ) + 0.5;
+	// only the part of a whole picture counts, and the rest would cost the coordinates their precision
+	return uv + frac( g_vScroll.xy * g_flTime );
+}
+
 [shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
 	PixelInput i = ProcessVertex( v );
@@ -44,6 +58,7 @@ float g_flDepthOffset < Default( 0 ); >;
 	i.vColor = v.vColor;
 	// the second set of coordinates places the surface in the level's baked light
 	i.vTextureCoords.zw = v.vTexCoord2;
+	if ( any( g_vScroll != 0 ) ) i.vTextureCoords.xy = Scrolled( i.vTextureCoords.xy );
 	i = FinalizeVertex( i );
 	// nearer is the larger depth here
 	i.vPositionPs.z *= 1 + g_flDepthOffset * 0.002;
@@ -117,7 +132,7 @@ StructuredBuffer<float4> g_FxLights < Attribute( "Mw2FxLights" ); >;
 /// in true brightness. What is mirrored lies on top of the surface however clear it is, so it is made up for the surface's
 /// opacity, which the blend takes off again.
 /// </summary>
-float3 LevelLight( float3 albedo, float4 specular, float2 bump, float3 world, float3 N, float3 V, float2 lm, float shine = 0, float opacity = 1 )
+float3 LevelLight( float3 albedo, float4 specular, float2 bump, float3 world, float3 N, float3 V, float2 lm, float shine = 0, float opacity = 1, float shown = 1 )
 {
 	float4 around = g_tLightmap.Sample( g_sClamp, float2( lm.x, lm.y * 0.5 ) );
 	float4 oneWay = g_tLightmap.Sample( g_sClamp, float2( lm.x, lm.y * 0.5 + 0.5 ) );
@@ -156,7 +171,7 @@ float3 LevelLight( float3 albedo, float4 specular, float2 bump, float3 world, fl
 		float3 probe = g_tProbe.SampleLevel( g_sCube, R, max( 6 - 8 * specular.a, 0 ) ).rgb;
 		reflected += pow( max( probe, 0 ), env.w );
 	}
-	return albedo * albedo * diffuse + Mirrored( env, specular.rgb, VdotN ) * reflected * OverBlend( opacity );
+	return albedo * albedo * diffuse + Mirrored( env, specular.rgb, VdotN ) * reflected * shown * OverBlend( opacity );
 }
 
 /// <summary>
@@ -212,6 +227,20 @@ void KeepNoReflections()
 	float2 bump = maps.Bump;
 	float roughness = maps.Roughness;
 	float4 specularStored = maps.Specular;
+
+	// A blended surface shines and ripples only as far as it is there: the game takes its reflection down by the vertex
+	// alpha, and by that again in how much the material mirrors, less still where the specular map is all but black. Left
+	// whole, the reflection hid that the sea can be seen into.
+	float shown = 1;
+	#if S_TRANSLUCENT
+		if ( g_flBlendMode < 0.5 )
+		{
+			float3 mirrors = specularStored.rgb * specularStored.rgb;
+			shown = i.vColor.a * i.vColor.a * saturate( dot( mirrors, 10 ) );
+			bump *= color.a;
+			normalTs = normalize( float3( bump, 1 ) );
+		}
+	#endif
 
 	Material m = Material::Init();
 	m.Albedo = color.rgb * g_vTint;
@@ -285,7 +314,7 @@ void KeepNoReflections()
 		opacity = color.a;
 	#endif
 	float3 world = i.vPositionWithOffsetWs.xyz + g_vCameraPositionWs;
-	float3 lit = LevelLight( albedo, specularStored, bump, world, N, V, i.vTextureCoords.zw, shine, opacity );
+	float3 lit = LevelLight( albedo, specularStored, bump, world, N, V, i.vTextureCoords.zw, shine, opacity, max( shown, shine ) );
 	lit += albedo * albedo * FxLights( world, N );
 	KeepNoReflections();
 	return float4( Fog::Apply( world, i.vPositionSs.xy, lit + max( m.Emission - emission, 0 ) ), opacity );

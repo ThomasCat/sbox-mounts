@@ -318,6 +318,9 @@ sealed class SoundLoader( string file, bool loop = false ) : ResourceLoader<Mw2M
 		if ( info is null ) return null;
 		return info.Encoding switch
 		{
+			// a marker in the file would have it go round from there for good, which the game pays no heed to
+			WavEncoding.Pcm when info.LoopStart >= 0 && !loop => SoundFile.FromPcm( Path, data.AsSpan( info.DataOffset, info.DataLength ),
+				new SoundFile.PcmOptions { Channels = info.Channels, Rate = (uint)info.SampleRate, Bits = info.BitsPerSample, Loop = false } ),
 			WavEncoding.Pcm => SoundFile.FromWav( Path, data, new SoundFile.LoadOptions { Loop = loop } ),
 			WavEncoding.Mp3 => SoundFile.FromMp3( Path, data.AsSpan( info.DataOffset, info.DataLength ), new SoundFile.LoadOptions { Loop = loop } ),
 			_ => null,

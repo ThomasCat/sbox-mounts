@@ -12,6 +12,15 @@ public sealed class SoundAliasData
 	/// <summary>How far it is at its full, and how far it is heard at all.</summary>
 	public float MinDistance, MaxDistance;
 	public bool Loops;
+	/// <summary>Another alias the game plays along with it, if any.</summary>
+	public string Secondary;
+}
+
+/// <summary>The sounds of a vehicle's engine, and the speed at which it is at its loudest, in units a second.</summary>
+public sealed class VehicleSounds
+{
+	public string IdleLow, IdleHigh, EngineLow, EngineHigh;
+	public float Speed;
 }
 
 /// <summary>What is heard all over a level: a track that loops, and sounds now and then.</summary>
@@ -25,6 +34,18 @@ public sealed class AmbienceData
 
 public static partial class ZoneReader
 {
+	/// <summary>The engine sounds of a VehicleDef: four names from +0x230, each a pointer to the pointer to it, and the speed at +0x250.</summary>
+	public static VehicleSounds ReadVehicleSounds( Zone zone, uint vehicle )
+	{
+		string Name( uint at )
+		{
+			uint stub = zone.U32( vehicle + at );
+			uint text = zone.IsValid( stub, 8 ) ? zone.U32( stub ) : 0;
+			return zone.IsValid( text ) ? zone.String( text ) : null;
+		}
+		return new VehicleSounds { IdleLow = Name( 0x230 ), IdleHigh = Name( 0x238 ), EngineLow = Name( 0x240 ), EngineHigh = Name( 0x248 ), Speed = zone.F32( vehicle + 0x250 ) };
+	}
+
 	/// <summary>
 	/// The sounds of a sound alias list: 0x88 byte entries, each with a file at +0x28, its least and greatest volume, pitch
 	/// and distance from +0x34, its flags at +0x50 (the first is that it loops) and how likely it is at +0x58.
@@ -51,6 +72,7 @@ public static partial class ZoneReader
 				MaxDistance = zone.F32( alias + 0x48 ),
 				Loops = (zone.U32( alias + 0x50 ) & 1) != 0,
 				Probability = zone.F32( alias + 0x58 ),
+				Secondary = zone.U32( alias + 0x10 ) is var second && zone.IsValid( second ) ? zone.String( second ) : null,
 			} );
 		}
 		return sounds;

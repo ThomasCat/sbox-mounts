@@ -75,10 +75,14 @@ public sealed class MaterialData
 	/// <summary>The dot of a reflex sight, which is seen through its glass as if far away.</summary>
 	public bool Reflex;
 	public float[] Tint;
+	/// <summary>The colours something to be placed glows in, seen face on and edge on. Null for the rest.</summary>
+	public float[] GlowFace, GlowEdge;
 	/// <summary>How the surface mirrors: straight on, edge on, how fast one gives way to the other, and the sun's glint.</summary>
 	public float[] EnvMapParms;
 	/// <summary>Water's colour, how it mirrors (straight on, edge on, power), its wave height, wind speed, gravity and wind direction.</summary>
 	public float[] WaterColor, WaterMirror, WaterWaves, WaterWind;
+	/// <summary>How fast its pictures slide across it, in their own widths and heights a second, and turn, in radians a second.</summary>
+	public float[] Scroll;
 	public bool IsSky => TechniqueSet is not null && TechniqueSet.Contains( "sky" );
 	/// <summary>
 	/// Tool surfaces that only cast shadows or seal the level, which the game never draws, and those with no picture of their
@@ -462,11 +466,14 @@ public static partial class ZoneReader
 			var name = System.Text.Encoding.ASCII.GetString( zone.Span( constant + 4, 12 ) ).TrimEnd( '\0' );
 			float[] value = [zone.F32( constant + 16 ), zone.F32( constant + 20 ), zone.F32( constant + 24 ), zone.F32( constant + 28 )];
 			if ( name == "envMapParms" ) data.EnvMapParms = value;
+			if ( name == "uvAnimParms" ) data.Scroll = value;
 			if ( name == "featherParms" ) data.Feather = value[1];
 			// names are cut to twelve characters: falloffBeginColor, falloffEndColor
 			if ( name == "falloffParms" ) data.FalloffParms = value;
 			if ( name == "falloffBegin" ) data.FalloffBegin = value;
 			if ( name == "falloffEndCo" ) data.FalloffEnd = value;
+			if ( name == "colorObjMin" ) data.GlowFace = value;
+			if ( name == "colorObjMax" ) data.GlowEdge = value;
 			if ( name == "colorTint" ) data.Tint = value;
 			else if ( name == "waterColor" ) data.WaterColor = value;
 			else if ( name == "envMapParms" && data.WaterWaves is not null ) data.WaterMirror = value;

@@ -35,6 +35,20 @@ struct PixelInput
 // polygon offset, by its level
 float g_flDepthOffset < Default( 0 ); >;
 
+// how fast the pictures slide across the surface, in their own widths and heights a second, and turn about their middle, in
+// radians a second: running water, drifting cloud
+float3 g_vScroll < Default3( 0, 0, 0 ); >;
+
+float2 Scrolled( float2 uv )
+{
+	float turnSin, turnCos;
+	sincos( g_vScroll.z * g_flTime, turnSin, turnCos );
+	float2 middle = uv - 0.5;
+	uv = float2( middle.x * turnCos - middle.y * turnSin, middle.y * turnCos + middle.x * turnSin ) + 0.5;
+	// only the part of a whole picture counts, and the rest would cost the coordinates their precision
+	return uv + frac( g_vScroll.xy * g_flTime );
+}
+
 [shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
 	PixelInput i = ProcessVertex( v );
@@ -42,6 +56,7 @@ float g_flDepthOffset < Default( 0 ); >;
 	i.vColor = v.vColor;
 	// the second set of coordinates places the surface in the level's baked light
 	i.vTextureCoords.zw = v.vTexCoord2;
+	if ( any( g_vScroll != 0 ) ) i.vTextureCoords.xy = Scrolled( i.vTextureCoords.xy );
 	i = FinalizeVertex( i );
 	// nearer is the larger depth here
 	i.vPositionPs.z *= 1 + g_flDepthOffset * 0.002;
@@ -87,6 +102,9 @@ float g_flUnlit < Default( 0 ); >;
 float g_flReflex < Default( 0 ); >;
 float3 g_vTint < Default3( 1, 1, 1 ); >;
 float g_flRoughness < Default( 0.9 ); >;
+// what a thing that is being placed glows in, seen face on and edge on
+float3 g_vGlowFace < Default3( 0, 0, 0 ); >;
+float3 g_vGlowEdge < Default3( 0, 0, 0 ); >;
 
 // water: x is on, y the wave height, z the wind's speed, w gravity; then the wind's direction, and how much of its
 // surroundings it mirrors when seen straight on and edge on, with the power the angle is raised to between them
@@ -234,6 +252,12 @@ float2 WaterSlope( float2 position, float time )
 		// shown at its own brightness, whatever lights it
 		m.Albedo = float3( 0, 0, 0 );
 		m.Emission = color.rgb * g_vTint;
+		if ( dot( g_vGlowEdge, 1 ) > 0 )
+		{
+			float facing = abs( dot( normalize( i.vNormalWs ), normalize( i.vPositionWithOffsetWs.xyz ) ) );
+			// its own picture stays to be made out through the glow
+			m.Emission = pow( lerp( g_vGlowEdge, g_vGlowFace, facing * facing * 0.45 ), 2.2 ) * 1.5 * ( 0.6 + 4 * dot( color.rgb, float3( 0.299, 0.587, 0.114 ) ) );
+		}
 		m.Roughness = 1;
 		m.Metalness = 0;
 	}

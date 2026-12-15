@@ -180,6 +180,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Mw2Mou
 		nav.ExcludedBodies.Add( Mw2MapCollision.ModelTag );
 		nav.AgentStepSize = 18;
 		nav.IsEnabled = true;
+		Mw2MapInfo.Build( zone.Name, entities, worldspawn );
 		BuildVendingMachines( entities );
 		BuildEntities( entities );
 		BuildTriggers( entities );
@@ -351,7 +352,8 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<Mw2Mou
 			// the game's triangles wind the other way
 			for ( int i = 0; i + 2 < clip.Indices.Length; i += 3 )
 			{
-				var solid = Set( CollisionKind.Solid, clip.TriangleSurfaces[i / 3] );
+				if ( clip.TriangleKinds[i / 3] == CollisionKind.None ) continue;
+				var solid = Set( clip.TriangleKinds[i / 3], clip.TriangleSurfaces[i / 3] );
 				foreach ( int corner in (int[])[i, i + 2, i + 1] )
 				{
 					solid.Indices.Add( solid.Vertices.Count );
