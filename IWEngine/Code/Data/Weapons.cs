@@ -1,0 +1,142 @@
+namespace IWEngine.Formats;
+
+public enum WeaponKind { Bullet, Grenade, Projectile, Binoculars }
+public enum WeaponClass { Rifle, MachineGun, Smg, Spread, Pistol, Grenade, RocketLauncher, Turret, NonPlayer, Item }
+public enum WeaponInventory { Primary, Offhand, Item, AltMode }
+public enum WeaponFire { FullAuto, SingleShot, Burst2, Burst3, Burst4 }
+
+/// <summary>What a thrown weapon does when its time is up.</summary>
+public enum BlastKind { Grenade, Rocket, Flashbang, None, Dud, Smoke, Heavy }
+/// <summary>What a thrown weapon stays on: nothing, anything, the ground, or the ground facing the way it was thrown.</summary>
+public enum Stickiness { None, All, Ground, GroundWithYaw }
+
+/// <summary>How a grenade or an explosive charge is thrown, flies and goes off. Times in seconds, angles in degrees.</summary>
+public sealed class ThrowData
+{
+	public string Model;
+	/// <summary>How long the pin takes, how long after letting go it leaves the hand, and how long the throw takes.</summary>
+	public float HoldTime, Delay, Time;
+	/// <summary>How long it lasts, whether that runs out in the hand too, and whether it goes on running once it lies still.</summary>
+	public float Fuse;
+	public bool CooksOff, Timed;
+	/// <summary>Set off by its thrower: how long after the trigger is pulled, and how long that takes.</summary>
+	public bool HasDetonator;
+	public float DetonateDelay, DetonateTime;
+	/// <summary>How fast it is thrown: the way the thrower looks, straight up, and level.</summary>
+	public float Speed, SpeedUp, SpeedForward;
+	/// <summary>Whether it turns over as it flies, and whether its thrower cannot move while throwing it.</summary>
+	public bool Tumbles, HoldsStill;
+	public Stickiness Sticks;
+	/// <summary>The damage of its blast in the middle and at its radius, and the radius a flash is at its full within.</summary>
+	public int InnerDamage, OuterDamage, Radius, RadiusMin;
+	/// <summary>How far off straight ahead its blast reaches.</summary>
+	public float ConeAngle;
+	public BlastKind Blast;
+	/// <summary>Which row of the game's effects for each surface it uses, or -1 for none.</summary>
+	public int ImpactRow;
+	public string BlastEffect, BlastSound;
+	/// <summary>For each surface, the share of its speed it keeps sliding along it and striking it square, and the sound.</summary>
+	public float[] BounceAlong = new float[29], BounceInto = new float[29];
+	public string[] BounceSounds = new string[29];
+}
+
+public sealed class WeaponData
+{
+	/// <summary>Set for a weapon that is thrown.</summary>
+	public ThrowData Thrown;
+	public string Name, DisplayName, GunModel, HandModel, WorldModel, AmmoName, ClipName, HudIcon, KillIcon, ProjectileModel, KnifeModel;
+	/// <summary>Effects played at the muzzle and the ejection port when firing, seen in first person and by others.</summary>
+	public string ViewFlash, WorldFlash, ViewShell, WorldShell, ViewLastShell, WorldLastShell;
+	public WeaponKind Kind;
+	public WeaponClass Class;
+	public WeaponInventory Inventory;
+	public WeaponFire Fire;
+	public int StartAmmo, MaxAmmo, ClipSize, ShotCount, Damage, MinDamage, MeleeDamage;
+	public float MaxDamageRange, MinDamageRange;
+	/// <summary>
+	/// How much of the damage each part of the body takes, in the game's order: none, helmet, head, neck, upper and lower
+	/// torso, right and left upper arm, right and left lower arm, right and left hand, right and left upper leg, right and
+	/// left lower leg, right and left foot, and the gun.
+	/// </summary>
+	public float[] LocationDamage;
+	public int ExplosionRadius, ExplosionDamage, ProjectileSpeed;
+	/// <summary>Times in seconds.</summary>
+	public float MeleeDelay, MeleeTime;
+	/// <summary>The same for a swing that lunges, and how long the gun takes to come back up after either.</summary>
+	public float MeleeChargeDelay, MeleeChargeTime, QuickRaiseTime, QuickDropTime;
+	/// <summary>For a grenade, which of the game's keys throws it: 1 for frags, 2 and 3 for the special ones.</summary>
+	public int OffhandClass;
+	/// <summary>
+	/// Putting on night vision goggles, in seconds: how long it takes, when the view has gone black, and when the goggles
+	/// come on. Then taking them off: how long it takes, when they go off, and when the view starts to come back.
+	/// </summary>
+	public float GogglesOnTime, GogglesOnBlack, GogglesOnPower, GogglesOffTime, GogglesOffPower, GogglesOffBlack;
+	public float FireTime, ReloadTime, ReloadEmptyTime, ReloadAddTime, ReloadStartTime, ReloadEndTime, RaiseTime, DropTime, FirstRaiseTime;
+	/// <summary>Spread in degrees when standing, at rest and at most.</summary>
+	public float SpreadMin, SpreadMax;
+	/// <summary>How far the spread opens with each shot, as a share of its range, and how fast it settles.</summary>
+	public float SpreadFireAdd, SpreadDecay;
+	/// <summary>The spread crouched, at rest and at most, and how many times faster it settles then.</summary>
+	public float CrouchSpreadMin, CrouchSpreadMax, CrouchSpreadDecay;
+	/// <summary>How fast turning and moving open the spread.</summary>
+	public float SpreadTurnAdd, SpreadMoveAdd;
+	/// <summary>Aiming down the sights: the view's field of view, the spread, and the seconds it takes to raise and lower.</summary>
+	public float AimFov, AimSpread, AimInTime, AimOutTime;
+	/// <summary>The material a scope fills the screen with once raised, and its size on a 640 by 480 screen.</summary>
+	public string AimOverlay;
+	/// <summary>
+	/// How a shot throws the view, from the hip and aimed: the least and most turn upward, the least and most turn
+	/// sideways, in degrees a second, and how hard the view is pulled back to rest, in degrees a second squared.
+	/// </summary>
+	public float[] HipKick = new float[5], AimKick = new float[5];
+	/// <summary>The hip cross hair: the length of its side marks and how close to the middle they come, on a 640 by 480 screen.</summary>
+	public int ReticleSideSize, ReticleCenterSize, ReticleMinOffset;
+	public float AimOverlayWidth, AimOverlayHeight;
+	/// <summary>The image of a cross hair side mark, drawn upright for the top one and turned for the rest.</summary>
+	public string ReticleSide;
+	/// <summary>The image in the middle of the cross hair.</summary>
+	public string ReticleCenter;
+	/// <summary>How far the side marks are drawn back toward the middle, as a share of their size.</summary>
+	public float ReticleSidePos;
+	/// <summary>The share of the raise to the sights over which the cross hair shrinks to half.</summary>
+	public float AimCrosshairInFrac;
+	/// <summary>Whether the weapon has sights to raise, and whether a raised one shows a scope's picture instead of the gun.</summary>
+	public bool HasAim, AimOverlayed;
+	/// <summary>
+	/// How the gun lags the turning view, from the hip and aimed: the most turn it answers to (in degrees each sixtieth of
+	/// a second), how fast it catches up, and how much it turns up and sideways and moves sideways and up for each degree.
+	/// </summary>
+	public float[] HipSway = new float[6], AimSway = new float[6];
+	/// <summary>The gun's drift at rest from the hip and aimed (hundredths of a degree), how fast it drifts, and its share crouched and prone.</summary>
+	public float HipIdle, AimIdle, HipIdleSpeed, AimIdleSpeed, CrouchIdle, ProneIdle;
+	/// <summary>How much of the walking bob is left with the sights up.</summary>
+	public float AimBob;
+	/// <summary>
+	/// Where moving takes the gun (forward, right, up), standing and crouched, and how it turns; where crouching puts it;
+	/// the speeds they start at; and how fast the gun gets there.
+	/// </summary>
+	public float[] StandMove = new float[3], StandRot = new float[3], CrouchOffset = new float[3], CrouchMove = new float[3], CrouchRot = new float[3];
+	public float StandMoveMinSpeed, CrouchMoveMinSpeed, StandRotMinSpeed, CrouchRotMinSpeed, MoveRate, RotRate;
+	/// <summary>How much of the walking bob still moves the view with the sights up.</summary>
+	public float AimViewBob;
+	/// <summary>How far the gun tips up or down with the sights fully up.</summary>
+	public float AimPitch;
+	/// <summary>
+	/// How a shot throws the gun in the hands, from the hip and aimed: shots fired at reduced kick, the share they keep,
+	/// least and most turn up and sideways (degrees a second), how hard it is pulled back, its fastest turn, and how it
+	/// slows in proportion and steadily.
+	/// </summary>
+	public float[] HipGunKick = new float[10], AimGunKick = new float[10];
+	/// <summary>The furthest a shot turns the gun up and sideways.</summary>
+	public float GunMaxPitch, GunMaxYaw;
+	public bool BoltAction, SegmentedReload;
+	/// <summary>Animation names by role: idle, fire, reload, raise...</summary>
+	public Dictionary<string, string> Anims = [];
+	/// <summary>How long the weapon makes an animation of a role last, in seconds, whatever its own length.</summary>
+	public Dictionary<string, float> AnimTimes = [];
+	/// <summary>Sound alias names by role: fire, reload, raise...</summary>
+	public Dictionary<string, string> Sounds = [];
+	/// <summary>Sound aliases played by animation events of the given names.</summary>
+	public Dictionary<string, string> NoteSounds = new( StringComparer.OrdinalIgnoreCase );
+	public List<string> HideTags = [];
+}

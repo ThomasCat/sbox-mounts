@@ -1,0 +1,99 @@
+using IWEngine.Formats;
+
+namespace IWEngine;
+
+/// <summary>
+/// The game's keys for grenades, which throw one with another weapon out (PM_Weapon_CheckForOffHand): the weapon is put
+/// away quickly, the grenade is held for as long as the key is and thrown when it is let go, and the weapon comes back.
+/// </summary>
+public sealed partial class IWWeapon
+{
+	[ConVar( "cod4.key_frag", ConVarFlags.Saved, Help = "Key that throws a frag grenade with a Call of Duty 4 weapon out" )]
+	public static string FragKey { get; set; } = "MOUSE3";
+
+	[ConVar( "cod4.key_special", ConVarFlags.Saved, Help = "Key that throws a smoke, stun or flash grenade with a Call of Duty 4 weapon out" )]
+	public static string SpecialKey { get; set; } = "J";
+
+	// the special grenade last had in hand, which is the one its key throws while there are any
+	static string _special;
+
+	// for a weapon being put away: the grenade that is to be thrown, and when the hands are free for it
+	IWWeapon _toThrow;
+	TimeUntil _putAway;
+	// for a grenade: the key that threw it, and the weapon that comes back after it
+	string _offhandKey;
+	IWWeapon _backTo;
+
+	/// <summary>For a grenade, whether it is out only to be thrown by its key.</summary>
+	internal bool OffhandThrow => _backTo.IsValid();
+	/// <summary>Whether the weapon is coming back after a grenade, which it does quicker than when it is first drawn.</summary>
+	internal bool TakenBack { get; private set; }
+
+	/// <summary>Looks for the keys and puts the weapon away for a grenade. Returns whether that has the hands.</summary>
+	bool WorkOffhand( WeaponInfo info )
+	{
+		if ( OffhandThrow ) return true;
+		if ( _toThrow is not null )
+		{
+			if ( _putAway > 0 ) return true;
+			var grenade = _toThrow;
+			_toThrow = null;
+			if ( !grenade.IsValid() || Inventory is not { } inventory || grenade.Inventory != inventory ) return false;
+			(grenade._backTo, grenade._offhandKey) = (this, _offhandKey);
+			inventory.Switch( grenade );
+			if ( inventory.ActiveItem == grenade )
+			{
+				// this was still at work when it was put away: nothing more from it this frame
+				SetNextFire( 0.1f );
+				return true;
+			}
+			grenade._backTo = null;
+			ViewModel?.GetComponent<IWWeaponView>()?.Idle();
+			return false;
+		}
+
+		bool frag = KeyPressed( FragKey );
+		if ( !frag && !KeyPressed( SpecialKey ) || Busy ) return false;
+		if ( OffhandFor( frag ) is not { } found || found == this ) return false;
+		if ( IsReloading ) CancelReload();
+		_burstLeft = 0;
+		_toThrow = found;
+		_offhandKey = (frag ? FragKey : SpecialKey).Trim();
+		float time = info.Durations.ContainsKey( "quick_drop" ) ? info.Data.QuickDropTime : 0;
+		_putAway = time;
+		TakeHands( "quick_drop", time + 0.1f );
+		return true;
+	}
+
+	/// <summary>What a key throws: a frag, or of the special grenades carried the one last in hand, or else any there is.</summary>
+	IWWeapon OffhandFor( bool frag ) => Inventory?.Items.OfType<IWWeapon>()
+		.Where( w => w.IsGrenade && w.HasPrimaryAmmo() && w.Info.Data.OffhandClass == 1 == frag )
+		.OrderByDescending( w => w.WeaponName == _special ).FirstOrDefault();
+
+	void BackToWeapon()
+	{
+		var back = _backTo;
+		_backTo = null;
+		if ( !back.IsValid() || Inventory is not { } inventory || back.Inventory != inventory ) return;
+		back.TakenBack = true;
+		inventory.Switch( back );
+		if ( inventory.ActiveItem != back ) back.TakenBack = false;
+	}
+
+	/// <summary>No waiting to be drawn for a grenade its key throws, and less for the weapon that comes back.</summary>
+	void QuickEquip()
+	{
+		if ( Info is not { } info ) return;
+		if ( IsGrenade && info.Data.OffhandClass != 1 && !IsProxy ) _special = WeaponName;
+		if ( !OffhandThrow && !TakenBack ) return;
+		_drawn = OffhandThrow ? 0 : info.Data.QuickRaiseTime;
+		SetNextFire( _drawn );
+		TakenBack = false;
+	}
+
+	void StopOffhand()
+	{
+		_toThrow = null;
+		_backTo = null;
+	}
+}
