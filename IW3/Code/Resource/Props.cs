@@ -164,7 +164,9 @@ sealed class PropLoader( PropKind kind, string name, string model, bool multipla
 	protected override object Load()
 	{
 		var modelPath = Host.ResourcePath( Host.ModelPath( model ), ".vmdl" );
-		if ( Model.Load( modelPath ) is not { IsError: false } loaded ) return null;
+		// the model is not loaded here: the spawn menu loads every one of these to list it, and their models are spread over
+		// most of the game's levels, each of which takes a good part of a second to open
+		if ( !Host.Has( XAssetType.XModel, model ) ) return null;
 		var title = Cod4Mount.PropTitle( name );
 
 		var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title ).WithMetadata( "PreviewModel", modelPath );

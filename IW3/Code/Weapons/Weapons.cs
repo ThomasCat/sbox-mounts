@@ -42,8 +42,11 @@ public sealed partial class Cod4Mount
 		"frag_grenade_mp", "smoke_grenade_mp", "flash_grenade_mp", "concussion_grenade_mp", "c4_mp", "claymore_mp",
 	};
 
-	/// <summary>Guns only in name: what the multiplayer game's scripts do damage with, such as a car blowing up.</summary>
-	static readonly HashSet<string> Stands = new( StringComparer.OrdinalIgnoreCase ) { "brick_blaster_mp", "artillery_mp", "destructible_car" };
+	/// <summary>
+	/// Guns only in name: what the multiplayer game's scripts do damage with, such as a car blowing up, and the map an
+	/// airstrike is called in on.
+	/// </summary>
+	static readonly HashSet<string> Stands = new( StringComparer.OrdinalIgnoreCase ) { "brick_blaster_mp", "artillery_mp", "destructible_car", "location_selector_mp" };
 
 	/// <summary>
 	/// Guns that fire bullets can be used, and what is thrown. Where the single player and multiplayer games both have a weapon, the
