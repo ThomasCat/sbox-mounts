@@ -45,6 +45,7 @@ public sealed class IWNpcBody : Component
 
 	sealed class Track
 	{
+		public bool Begun;
 		public RigClip Clip;
 		public float Time, Rate, Weight, Goal, Blend;
 		public bool Loops;
@@ -174,6 +175,7 @@ public sealed class IWNpcBody : Component
 		if ( !Renderer.IsValid() || Rig is null || _pose is null ) return;
 		if ( Limp ) { DropHeld(); Enabled = false; return; }
 
+		BarkAsItRuns();
 		float dt = Time.Delta;
 		if ( dt > 0 )
 		{
@@ -305,7 +307,9 @@ public sealed class IWNpcBody : Component
 		t.Time = now;
 		if ( !ours || now <= was ) return;
 		Carry( t.Clip, was, now );
-		Notes( t.Clip, was, now >= length ? length + 1 : now );
+		// what is marked at the very start is met on the first step of it
+		Notes( t.Clip, t.Begun ? was : -1, now >= length ? length + 1 : now );
+		t.Begun = true;
 	}
 
 	void Carry( RigClip clip, float from, float to )
@@ -430,6 +434,8 @@ public sealed class IWNpcBody : Component
 		note = note.ToLowerInvariant();
 		if ( note.StartsWith( "footstep" ) ) { Footstep( note.Contains( "small" ) ); return; }
 		if ( note.StartsWith( "bodyfall" ) ) { PlaySound( (note.Contains( "large" ) ? "bodyfall_" : "bodyfall_") + Ground() + (note.Contains( "small" ) ? "_small" : "_large") ); return; }
+		// the game puts this before the name of every sound a dog makes but its steps
+		if ( note.StartsWith( "sound_dog_" ) ) { PlaySound( "anml" + note["sound".Length..], true ); return; }
 		if ( note.StartsWith( "sound_" ) ) { PlaySound( note["sound_".Length..] ); return; }
 		var weapon = (GetComponent<BaseCombatNpc>()?.Weapon as IWWeapon)?.Info?.Data;
 		switch ( note )
@@ -440,6 +446,18 @@ public sealed class IWNpcBody : Component
 			case "grenade_left" or "grenade_right": Hold( ContentMount?.GetWeaponData( "frag_grenade_mp" )?.WorldModel ); break;
 			case "grenade_throw" or "grenade throw" or "end": _gunClipGone = false; DropHeld(); break;
 		}
+	}
+
+	float _nextBark;
+
+	/// <summary>A dog barks all the while it runs, with a moment between one bark and the next.</summary>
+	void BarkAsItRuns()
+	{
+		if ( Gait != Gait.Dog ) { _nextBark = 0; return; }
+		if ( _voice is { IsPlaying: true, Finished: false } ) { _nextBark = Time.Now + Game.Random.Float( 0.1f, 0.3f ); return; }
+		if ( Time.Now < _nextBark ) return;
+		_nextBark = Time.Now + 0.3f;
+		PlaySound( "anml_dog_bark", true );
 	}
 
 	/// <summary>The game's name for what he stands on.</summary>
@@ -460,7 +478,7 @@ public sealed class IWNpcBody : Component
 	internal bool PlaySound( string alias, bool voice = false )
 	{
 		if ( Application.IsDedicatedServer || ContentMount?.PickSound( alias ) is not { } file || Sound.PlayFile( file ) is not { } handle ) return false;
-		handle.Position = WorldPosition + Vector3.Up * (voice ? 60 : 2);
+		handle.Position = WorldPosition + Vector3.Up * (!voice ? 2 : Gait == Gait.Dog || alias.StartsWith( "anml_" ) ? 28 : 60);
 		if ( !voice ) return true;
 		handle.Parent = GameObject;
 		handle.FollowParent = true;

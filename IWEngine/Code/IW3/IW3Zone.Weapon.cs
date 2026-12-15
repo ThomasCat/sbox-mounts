@@ -86,6 +86,8 @@ sealed partial class IW3Zone
 			GogglesOffPower = Seconds( 0x3E4 ),
 			GogglesOffBlack = Seconds( 0x3E8 ),
 			FireTime = Seconds( 0x36C ),
+			BulletRow = I32( weapon + 0x138 ) switch { 2 => 2, 3 => 6, 4 => 4, _ => 0 },
+			BulletSound = I32( weapon + 0x138 ) switch { 2 => "bullet_large", 3 => "bullet_ap", _ => "bullet_small" },
 			ReloadTime = Seconds( 0x388 ),
 			ReloadEmptyTime = Seconds( 0x390 ),
 			ReloadAddTime = Seconds( 0x394 ),

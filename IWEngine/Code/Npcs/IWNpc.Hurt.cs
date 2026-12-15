@@ -246,6 +246,9 @@ public sealed partial class IWNpc
 
 	IEnumerator _dying;
 
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void BleedOut( int row, bool head, Vector3 at, Vector3 way ) => ContentMount?.BleedOut( Scene, row, head, at, way );
+
 	/// <summary>
 	/// The game plays out a death by how he stood, where he was hit and from which side, and lets his body go limp part way
 	/// through, at a point most of the animations have marked.
@@ -257,6 +260,8 @@ public sealed partial class IWNpc
 		var damage = death.DamageInfo;
 		var part = PartOf( damage );
 		NotePush( damage );
+		if ( !_expired && damage.Tags.Has( "bullet" ) && damage.Position != default && (damage.Position - damage.Origin).Normal is { Length: > 0.5f } way )
+			BleedOut( damage.Weapon?.GetComponent<IWWeapon>()?.Info?.Data.BulletRow ?? 0, damage.Tags.Has( "head" ) && !damage.Tags.Has( "neck" ), damage.Position, way );
 
 		_gone = true;
 		bool ran = !IsDog && Body.Gait is Gait.Run or Gait.RunAndGun or Gait.Sprint;

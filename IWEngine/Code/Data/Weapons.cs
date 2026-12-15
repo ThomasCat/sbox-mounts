@@ -56,6 +56,9 @@ public sealed class WeaponData
 	/// its kind and at players. Null for one it has no numbers for.
 	/// </summary>
 	public Vector2[][] AccuracyGraphs = new Vector2[2][];
+	/// <summary>What its bullets count as where they strike: a row of the game's effects for each surface, and the start of the sound's name.</summary>
+	public int BulletRow;
+	public string BulletSound;
 	public WeaponKind Kind;
 	public WeaponClass Class;
 	public WeaponInventory Inventory;

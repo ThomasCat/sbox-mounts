@@ -86,7 +86,7 @@ sealed class CharacterLoader( string character ) : ResourceLoader<IWGameMount>
 			// not a person: each bone is hit where it has something on it
 			for ( int i = 0; i < rig.Bones.Count; i++ )
 				if ( boxes[i].Size.Length > 4 && boxes[i].Size.Length < 60 )
-					set.AddBox( rig.Bones[i].Name, rig.Bones[i].Name, boxes[i] ).AddTag( rig.Bones[i].Name.Contains( "head", StringComparison.OrdinalIgnoreCase ) ? "head" : "chest" );
+					set.AddBox( rig.Bones[i].Name, rig.Bones[i].Name, boxes[i] ).WithSurface( "flesh" ).AddTag( rig.Bones[i].Name.Contains( "head", StringComparison.OrdinalIgnoreCase ) ? "head" : "chest" );
 			return;
 		}
 		foreach ( var (bone, end, radius, tags) in Hits )
@@ -97,7 +97,7 @@ sealed class CharacterLoader( string character ) : ResourceLoader<IWGameMount>
 			// a head is round its box's middle, and a hand goes on as its arm does
 			var tip = to >= 0 ? pose.PointToLocal( rig.Bones[to].Bind.Position ) : bone == "j_head" ? boxes[from].Center : Vector3.Forward * 3.5f * (tags.Contains( "right" ) ? -1 : 1);
 			var start = bone == "j_head" ? tip * 0.6f : Vector3.Zero;
-			set.AddCapsule( bone, bone, new Capsule( start, tip, radius ) ).AddTags( tags );
+			set.AddCapsule( bone, bone, new Capsule( start, tip, radius ) ).WithSurface( "flesh" ).AddTags( tags );
 		}
 	}
 }

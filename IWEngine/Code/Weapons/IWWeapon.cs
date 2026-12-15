@@ -564,6 +564,13 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		}
 	}
 
+	/// <summary>A body hit bleeds, and sounds, as the game has it; anything else is marked as the engine does.</summary>
+	protected override void OnShootImpact( in ShotEffect shot )
+	{
+		if ( !shot.Hit || ContentMount is not { } mount || !IsFlesh( shot.HitObject, shot.Surface ) ) { base.OnShootImpact( shot ); return; }
+		mount.Bleed( Scene, Info?.Data, new Transform( shot.HitPosition, Rotation.LookAt( shot.Normal.Length > 0.5f ? shot.Normal : -GetShotDirection( shot ) ) ) );
+	}
+
 	// others see the world model's flash and the brass it throws
 	void WorldFireEffects()
 	{

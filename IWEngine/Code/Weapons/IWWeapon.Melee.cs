@@ -102,11 +102,12 @@ public sealed partial class IWWeapon : IScenePhysicsEvents
 	}
 
 	/// <summary>Whether a hit is on someone, or on a body left behind.</summary>
-	internal static bool IsFlesh( in SceneTraceResult tr )
+	internal static bool IsFlesh( in SceneTraceResult tr ) => IsFlesh( tr.GameObject, tr.Surface );
+
+	internal static bool IsFlesh( GameObject hit, Surface surface )
 	{
-		if ( tr.GameObject.IsValid()
-			&& (tr.GameObject.GetComponentInParent<PlayerController>().IsValid() || tr.GameObject.GetComponentInParent<Sandbox.Npcs.BaseNpc>().IsValid()) ) return true;
-		var surface = tr.Surface;
+		if ( hit.IsValid()
+			&& (hit.GetComponentInParent<PlayerController>().IsValid() || hit.GetComponentInParent<Sandbox.Npcs.BaseNpc>().IsValid()) ) return true;
 		for ( int i = 0; i < 4 && surface.IsValid(); i++, surface = surface.GetBaseSurface() )
 			if ( surface.ResourceName?.Contains( "flesh", StringComparison.OrdinalIgnoreCase ) == true ) return true;
 		return false;

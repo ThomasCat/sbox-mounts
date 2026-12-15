@@ -44,6 +44,7 @@ public sealed partial class IWNpc : BaseCombatNpc
 			Scene.GetSystem<IWBattle>()?.Soldiers.Add( this );
 		}
 		base.OnStart();
+		ContentMount?.ReadyWounds();
 		if ( !Networking.IsHost ) return;
 		_agent = GetComponent<NavMeshAgent>( true );
 		if ( Nav is { } nav )

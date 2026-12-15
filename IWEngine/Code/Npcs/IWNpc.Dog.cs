@@ -53,7 +53,8 @@ public sealed partial class IWNpc
 	IEnumerator DogIdle()
 	{
 		if ( _foe is { } foe ) _yaw = YawTo( foe.At );
-		yield return Do( Any( "german_shepherd_attackidle", "german_shepherd_attackidle_bark", "german_shepherd_attackidle_growl" ), 0.2f, turns: false );
+		// it only growls at someone it cannot see
+		yield return Do( !EnemyVisible ? "german_shepherd_attackidle_growl" : Any( "german_shepherd_attackidle", "german_shepherd_attackidle_bark", "german_shepherd_attackidle_growl" ), 0.2f, turns: false );
 	}
 
 	/// <summary>Leaps at someone, turning after them for the first of it, and bites if they are still there.</summary>
