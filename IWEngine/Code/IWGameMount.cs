@@ -15,6 +15,12 @@ namespace IWEngine;
 /// </summary>
 public abstract partial class IWGameMount : BaseGameMount
 {
+	/// <summary>
+	/// The number of its version of the engine, for where one game goes about the same thing in another way: 3 is Call of
+	/// Duty 4's, and 4 is Modern Warfare 2's.
+	/// </summary>
+	internal abstract int Engine { get; }
+
 	/// <summary>The game's number on Steam.</summary>
 	protected abstract long AppId { get; }
 	public override long? SteamAppId => AppId;
@@ -23,17 +29,38 @@ public abstract partial class IWGameMount : BaseGameMount
 	protected abstract Zone ReadZone( string name, Stream file, int upTo = int.MaxValue );
 
 	/// <summary>The zones that levels share, which own the assets that they and levels both have: the first has the first say.</summary>
-	protected abstract string[] SharedZones { get; }
+	protected virtual string[] SharedZones { get; } = ["code_post_gfx_mp", "code_post_gfx", "common_mp", "common"];
 	/// <summary>The zone multiplayer levels share, which also holds the weapons, and the one the campaign's share.</summary>
-	internal abstract string MultiplayerZone { get; }
-	internal abstract string CampaignZone { get; }
+	internal virtual string MultiplayerZone => "common_mp";
+	internal virtual string CampaignZone => "common";
+	/// <summary>The zone with the sounds multiplayer levels share.</summary>
+	internal virtual string MultiplayerSoundZone => "localized_" + MultiplayerZone;
 	/// <summary>Whether a world is one to go to, and not a room the game keeps for something else.</summary>
 	protected virtual bool IsLevel( string path ) => true;
 	/// <summary>A level whose zone has the sounds of being stunned.</summary>
 	internal abstract string StunSoundLevel { get; }
 
 	/// <summary>Where the shaders are that draw its models and levels: each version of the engine lights them its own way.</summary>
-	protected abstract string ShaderFolder { get; }
+	string ShaderFolder => $"shaders/iw{Engine}";
+
+	/// <summary>Whether it adds light up in true brightness. Call of Duty 4 does its sums on colours as they are stored.</summary>
+	internal bool LightsTruly => Engine >= 4;
+
+	/// <summary>The colour of one of its lights, which is kept as a stored one, strength and all, in true brightness.</summary>
+	internal Color LightColor( float r, float g, float b )
+	{
+		float True( float c )
+		{
+			c = MathF.Max( c, 0 );
+			return !LightsTruly ? MathF.Pow( c, 2.2f ) : c <= 0.04045f ? c / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f );
+		}
+		return new( True( r ), True( g ), True( b ) );
+	}
+
+	/// <summary>Takes note of something a zone holds that only this game has a use for. Called for several zones at once.</summary>
+	protected virtual void Note( Zone zone, XAssetType type, uint address, string name ) { }
+	/// <summary>Lets go of what only this game keeps.</summary>
+	protected virtual void ForgetOwn() { }
 
 	/// <summary>
 	/// The game of what was saved before each thing kept which it is from, when there was only Call of Duty 4.
@@ -208,21 +235,30 @@ public abstract partial class IWGameMount : BaseGameMount
 					for ( int at = 0; at < zone.Loaded.Count; at++ )
 					{
 						var (type, address) = zone.Loaded[at];
-						if ( type is XAssetType.RawFile or XAssetType.ClipMap or XAssetType.ClipMapPvs ) NoteProps( zone, type, address, zone.AssetName( type, address ) );
+						if ( type is XAssetType.RawFile or XAssetType.ClipMap or XAssetType.ClipMapPvs or XAssetType.MapEnts ) NoteProps( zone, type, address, zone.AssetName( type, address ) );
 						if ( type is not (XAssetType.XModel or XAssetType.Material or XAssetType.Image or XAssetType.LoadedSound or XAssetType.GfxWorld
-							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset) ) continue;
+							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset or XAssetType.Font or XAssetType.Vehicle) ) continue;
 						var name = zone.AssetName( type, address );
 						// of the raw files, only the levels' vision settings are looked up by name
 						if ( type == XAssetType.RawFile ) NoteNpcs( zone, name );
 						if ( type == XAssetType.RawFile && name?.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) != true ) continue;
 						if ( string.IsNullOrEmpty( name ) || name[0] == ',' ) continue;
+						Note( zone, type, address, name );
+						if ( type == XAssetType.Font ) continue;
+						if ( type == XAssetType.Vehicle )
+						{
+							if ( zone.ReadVehicleSounds( address ) is { } engine ) _vehicleSounds.TryAdd( name, engine );
+							continue;
+						}
 						if ( type == XAssetType.Localize )
 						{
-							// only the names of weapons are wanted
+							// only the names of weapons are wanted here
 							if ( name.StartsWith( "WEAPON_", StringComparison.Ordinal ) && zone.LocalizedText( address ) is { } title )
 								_weaponTitles.TryAdd( name, title );
 							continue;
 						}
+						if ( type == XAssetType.Sound && (zones[i] == CampaignZone || zones[i] == MultiplayerSoundZone) )
+							_sharedSounds.TryAdd( (zones[i], name.ToLowerInvariant()), zone.ReadSoundAlias( address ) );
 						if ( type == XAssetType.Sound )
 							foreach ( var sound in zone.ReadSoundAliases( address ) )
 								if ( sound.Loops ) _loopingSounds.TryAdd( sound.File, true );
@@ -548,6 +584,8 @@ public abstract partial class IWGameMount : BaseGameMount
 		_loopingSounds.Clear();
 		_aliases.Clear();
 		_aliasSounds.Clear();
+		_sharedSounds.Clear();
+		_vehicleSounds.Clear();
 		_impacts = null;
 
 		_materialData.Clear();
@@ -560,6 +598,9 @@ public abstract partial class IWGameMount : BaseGameMount
 
 		_destructibleScripts.Clear();
 		_destructibles.Clear();
+		_destructibleModels.Clear();
+		_screens.Clear();
+		_mended = null;
 		_breakables.Clear();
 		_shapes.Clear();
 		_presets.Clear();
@@ -571,5 +612,6 @@ public abstract partial class IWGameMount : BaseGameMount
 		_goggles = null;
 
 		ForgetNpcs();
+		ForgetOwn();
 	}
 }

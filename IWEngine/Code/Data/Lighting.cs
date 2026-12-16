@@ -28,4 +28,6 @@ public sealed class FogData
 	/// <summary>Where fog starts, and how far past its start it has hidden half of what is behind it.</summary>
 	public float Start, Halfway;
 	public float[] Color = new float[3];
+	/// <summary>The most it hides, however far away.</summary>
+	public float MaxOpacity = 1;
 }

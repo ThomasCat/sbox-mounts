@@ -15,7 +15,7 @@ public sealed partial class IWFx : Component
 	/// How far the distances an effect goes by reach, against the game's own: the range of the camera its elements spawn
 	/// in, and the distances they fade over. At 1 a deck's rain ripples show within 450 units, as in the game; at 2, 900.
 	/// </summary>
-	[ConVar( "cod4.fxdistance", ConVarFlags.Saved, Help = "Scales how far away Call of Duty 4 effects spawn and fade (1 is the game's own distance)" )]
+	[ConVar( "cod4.fxdistance", ConVarFlags.Saved, Help = "Scales how far away Call of Duty effects spawn and fade (1 is the game's own distance)" )]
 	public static float DistanceScale { get; set; } = 1;
 
 	static float Reach => Math.Clamp( DistanceScale, 0.1f, 16 );
@@ -148,7 +148,7 @@ public sealed partial class IWFx : Component
 
 	protected override void OnEnabled()
 	{
-		_material = Material.FromShader( "shaders/iw3/fx.shader" );
+		_material = Material.FromShader( "shaders/iw/fx.shader" );
 		_drawer = new SceneCustomObject( Scene.SceneWorld ) { RenderOverride = o => Draw( o, false ) };
 		_viewDrawer = new SceneCustomObject( Scene.SceneWorld ) { RenderOverride = o => Draw( o, true ) };
 		_viewDrawer.Flags.OverlayLayer = true;
@@ -200,8 +200,8 @@ public sealed partial class IWFx : Component
 		_lightsSet = count;
 		if ( _lightBuffer is null )
 		{
-			_lightBuffer = new GpuBuffer<Vector4>( _lightData.Length, debugName: "Cod4FxLights" );
-			Scene.RenderAttributes.Set( "Cod4FxLights", _lightBuffer );
+			_lightBuffer = new GpuBuffer<Vector4>( _lightData.Length, debugName: "IWFxLights" );
+			Scene.RenderAttributes.Set( "IWFxLights", _lightBuffer );
 		}
 		_lightBuffer.SetData( _lightData );
 	}
@@ -209,7 +209,7 @@ public sealed partial class IWFx : Component
 	protected override void OnDestroy()
 	{
 		if ( _lightBuffer is null ) return;
-		Scene?.RenderAttributes?.Set( "Cod4FxLights", (GpuBuffer)null );
+		Scene?.RenderAttributes?.Set( "IWFxLights", (GpuBuffer)null );
 		_lightBuffer.Dispose();
 		_lightBuffer = null;
 	}
@@ -268,6 +268,8 @@ public sealed partial class IWFx : Component
 		for ( int e = 0; e < instance.Def.LoopingCount; e++ )
 		{
 			var elem = instance.Def.Elems[e];
+			// a trail goes on for as long as there is something to leave it
+			if ( elem.Type == FxElemType.Trail && instance.Follow is not null ) return false;
 			if ( elem.LoopInterval <= 0 || elem.Type == FxElemType.Trail ) continue;
 			if ( elem.LoopCount == int.MaxValue || instance.Spawned[e] < elem.LoopCount ) return false;
 		}
@@ -541,8 +543,10 @@ public sealed partial class IWFx : Component
 		var from = origin + axes * localBefore + worldBefore;
 		var to = origin + axes * p.Local + p.World;
 		if ( from == to ) return;
-		bool point = elem.CollideMins == elem.CollideMaxs;
-		var trace = point ? Scene.Trace.Ray( from, to ) : Scene.Trace.Box( new BBox( elem.CollideMins, elem.CollideMaxs ), from, to );
+		// a few of the games' boxes are inside out
+		Vector3 mins = elem.CollideMins, maxs = elem.CollideMaxs;
+		bool point = mins == maxs;
+		var trace = point ? Scene.Trace.Ray( from, to ) : Scene.Trace.Box( new BBox( Vector3.Min( mins, maxs ), Vector3.Max( mins, maxs ) ), from, to );
 		var tr = trace.WithoutTags( "player", "trigger", "debris" ).Run();
 		if ( !tr.Hit || tr.StartedSolid ) return;
 
@@ -707,13 +711,14 @@ public sealed partial class IWFx : Component
 			if ( p.Light.IsValid() )
 			{
 				// the game lights with the element's colour alone, which is a stored one
-				p.Light.LightColor = new Color( MathF.Pow( MathF.Max( look.Color.r, 0 ), 2.2f ), MathF.Pow( MathF.Max( look.Color.g, 0 ), 2.2f ), MathF.Pow( MathF.Max( look.Color.b, 0 ), 2.2f ) );
+				var glow = p.Owner.Mount.LightColor( look.Color.r, look.Color.g, look.Color.b );
+				p.Light.LightColor = glow;
 				IWLight.Fade( p.Light, look.Size.x );
 				// once a frame for each light: an element is moved when it spawns and again with the rest
 				if ( p.Light.Active && p.LightShared != now )
 				{
 					p.LightShared = now;
-					_lights.Add( (p.Position, p.Light.Radius, new Vector3( look.Color.r, look.Color.g, look.Color.b )) );
+					_lights.Add( (p.Position, p.Light.Radius, new Vector3( glow.r, glow.g, glow.b )) );
 				}
 			}
 			else

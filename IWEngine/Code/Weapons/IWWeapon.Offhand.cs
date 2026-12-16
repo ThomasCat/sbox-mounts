@@ -8,14 +8,16 @@ namespace IWEngine;
 /// </summary>
 public sealed partial class IWWeapon
 {
-	[ConVar( "cod4.key_frag", ConVarFlags.Saved, Help = "Key that throws a frag grenade with a Call of Duty 4 weapon out" )]
+	[ConVar( "cod4.key_frag", ConVarFlags.Saved, Help = "Key that throws a frag or semtex grenade with a Call of Duty weapon out" )]
 	public static string FragKey { get; set; } = "MOUSE3";
 
-	[ConVar( "cod4.key_special", ConVarFlags.Saved, Help = "Key that throws a smoke, stun or flash grenade with a Call of Duty 4 weapon out" )]
+	[ConVar( "cod4.key_special", ConVarFlags.Saved, Help = "Key that throws a smoke, stun or flash grenade with a Call of Duty weapon out" )]
 	public static string SpecialKey { get; set; } = "J";
 
 	// the special grenade last had in hand, which is the one its key throws while there are any
 	static string _special;
+	// and the same of frags and semtex
+	static string _lethal;
 
 	// for a weapon being put away: the grenade that is to be thrown, and when the hands are free for it
 	IWWeapon _toThrow;
@@ -69,10 +71,10 @@ public sealed partial class IWWeapon
 		return true;
 	}
 
-	/// <summary>What a key throws: a frag, or of the special grenades carried the one last in hand, or else any there is.</summary>
+	/// <summary>What a key throws: of the frags and semtex carried, or of the special grenades, the one last in hand, or else any there is.</summary>
 	IWWeapon OffhandFor( bool frag ) => Inventory?.Items.OfType<IWWeapon>()
-		.Where( w => w.IsGrenade && w.HasPrimaryAmmo() && w.Info.Data.OffhandClass == 1 == frag )
-		.OrderByDescending( w => w.WeaponName == _special ).FirstOrDefault();
+		.Where( w => w.IsGrenade && w.HasPrimaryAmmo() && w.Info.Data.IsSpecial != frag )
+		.OrderByDescending( w => w.WeaponName == (frag ? _lethal : _special) ).FirstOrDefault();
 
 	void BackToWeapon()
 	{
@@ -88,7 +90,8 @@ public sealed partial class IWWeapon
 	void QuickEquip()
 	{
 		if ( Info is not { } info ) return;
-		if ( IsGrenade && info.Data.OffhandClass != 1 && !IsProxy ) _special = WeaponName;
+		if ( IsGrenade && info.Data.IsSpecial && !IsProxy ) _special = WeaponName;
+		else if ( IsGrenade && !IsProxy ) _lethal = WeaponName;
 		if ( !OffhandThrow && !TakenBack ) return;
 		_drawn = OffhandThrow ? 0 : info.Data.QuickRaiseTime;
 		SetNextFire( _drawn );

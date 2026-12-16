@@ -142,7 +142,7 @@ public sealed partial class IWNpc
 
 	// ---- setting off ---------------------------------------------------------------------------------------------
 
-	static readonly string[] StandStarts = ["stand_2_run_F_2", "stand_2_run_L", "stand_2_run_R", "stand_2_run_180_med"];
+	static readonly string[] StandStarts = ["stand_2_run_F_2", "stand_2_run_L", "stand_2_run_R", "stand_2_run_180_med", "stand_2_run_180l"];
 	static readonly string[] CrouchStarts = ["crouch_2run_F", "crouch_2run_L", "crouch_2run_R", "crouch_2run_180"];
 
 	/// <summary>The cover he is setting off from, when he has already taken another to go to.</summary>

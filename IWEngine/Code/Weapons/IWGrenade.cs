@@ -1,4 +1,5 @@
 using IWEngine.Formats;
+using IWEngine.IW4;
 
 namespace IWEngine;
 
@@ -30,7 +31,9 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 
 	WeaponInfo _info;
 	ThrowData Thrown => (_info ??= ContentMount?.GetWeaponInfo( WeaponName ))?.Data is { } data ? data.Thrown ?? data.Launched : null;
-	bool IsCharge => Thrown is { Timed: false, Flight: null };
+	/// <summary>Smoke that marks where an airdrop is to come down.</summary>
+	StreakInfo Marks => Streaks.Of( WeaponName );
+	bool IsCharge => Thrown is { Timed: false, Flight: null } && Marks is null;
 
 	Vector3 _velocity, _normal = Vector3.Up;
 	Angles _angles;
@@ -110,6 +113,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 	protected override void OnDestroy()
 	{
 		_light?.End();
+		_trail?.Stop();
 		EndFlight();
 	}
 
@@ -126,6 +130,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 			GameObject.Destroy();
 			return;
 		}
+		if ( Marks is { } streak && _still && _lain > thrown.Fuse ) { Signal( streak, thrown ); return; }
 		if ( _blow is { } blow && blow <= 0 || _fuse <= 0 && (thrown.Timed || !_still) )
 		{
 			Explode( thrown );
@@ -236,14 +241,15 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		Strike( tr, person ?? tr.GameObject, before );
 
 		bool level = normal.z > 0.7f;
-		if ( person is null && tr.GameObject.IsValid()
+		// semtex stays on people as well
+		if ( (person is null || thrown.SticksToPeople) && tr.GameObject.IsValid()
 			&& (thrown.Sticks == Stickiness.All || level && (thrown.Sticks is Stickiness.Ground or Stickiness.GroundWithYaw || _velocity.Length < 20)) )
 		{
 			_still = true;
 			_velocity = Vector3.Zero;
 			_normal = normal;
 			_surface = surface;
-			_on = tr.GameObject;
+			_on = person ?? tr.GameObject;
 			Settle( thrown, normal );
 		}
 		else Turn( normal );
@@ -321,7 +327,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		if ( Application.IsDedicatedServer || Thrown is not { } thrown || ContentMount is not { } mount ) return;
 		if ( surface < 0 || surface >= thrown.BounceSounds.Length ) return;
 		mount.PlaySound( thrown.BounceSounds[surface], position );
-		IWFx.Play( Scene, ContentMount, mount.ImpactEffect( 8, surface ), new Transform( position, Rotation.LookAt( normal ) ) );
+		IWFx.Play( Scene, ContentMount, mount.ImpactEffect( mount.BounceRow, surface ), new Transform( position, Rotation.LookAt( normal ) ) );
 	}
 
 	// ---- setting it off ----------------------------------------------------------------------
@@ -394,6 +400,30 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void HearTrip() => ContentMount?.PlaySound( "claymore_activated", WorldPosition );
 
+	/// <summary>It lies where it came to rest, gives off its smoke, and what was asked for comes to it.</summary>
+	void Signal( StreakInfo streak, ThrowData thrown )
+	{
+		_gone = true;
+		ShowSignal();
+		StreakCalls.Call( Scene, streak.Kind, Thrower, WorldPosition, 0 );
+		_ = BurnOut();
+
+		async Task BurnOut()
+		{
+			const float smokes = 20;
+			await Task.DelaySeconds( smokes );
+			if ( IsValid ) GameObject.Destroy();
+		}
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void ShowSignal()
+	{
+		if ( Thrown is not { } thrown || ContentMount is not { } mount ) return;
+		IWFx.Play( Scene, mount, thrown.BlastEffect, new Transform( WorldPosition, Rotation.LookAt( Vector3.Up ) ) );
+		mount.PlaySound( thrown.BlastSound, WorldPosition );
+	}
+
 	// ---- the blast ---------------------------------------------------------------------------
 
 	void Explode( ThrowData thrown )
@@ -435,11 +465,20 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		IWFx.Play( Scene, ContentMount, thrown.BlastEffect, frame );
 		mount.PlaySound( thrown.BlastSound, origin );
 
-		// the quakes the game's scripts have for its grenades and its charges
-		if ( thrown.Blast == BlastKind.Grenade && thrown.Flight is null )
+		// the quakes the games' scripts have: Call of Duty 4 for its grenades and its charges, and Modern Warfare 2 for its
+		// grenades, thrown and launched, its rockets and its C4, with none for a claymore
+		if ( mount.Engine < 4 )
 		{
-			if ( IsCharge ) IWShake.Add( Scene, origin, 0.4f, 0.5f, 512 );
-			else IWShake.Add( Scene, origin, 0.3f, 0.5f, 400 );
+			if ( thrown.Blast == BlastKind.Grenade && thrown.Flight is null )
+			{
+				if ( IsCharge ) IWShake.Add( Scene, origin, 0.4f, 0.5f, 512 );
+				else IWShake.Add( Scene, origin, 0.3f, 0.5f, 400 );
+			}
+		}
+		else if ( thrown.Blast is BlastKind.Grenade or BlastKind.Rocket )
+		{
+			if ( thrown.HasDetonator ) IWShake.Add( Scene, origin, 0.4f, 0.75f, 512 );
+			else if ( !IsCharge ) IWShake.Add( Scene, origin, 0.5f, 0.75f, 800 );
 		}
 		Daze( thrown, origin, ahead );
 	}
@@ -501,7 +540,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		return !trace.Run().Hit;
 	}
 
-	static BBox BoundsOf( GameObject go )
+	internal static BBox BoundsOf( GameObject go )
 	{
 		if ( go.GetComponent<PlayerController>() is { } player )
 			return new BBox( go.WorldPosition + new Vector3( -15, -15, 0 ), go.WorldPosition + new Vector3( 15, 15, player.CurrentHeight ) );
@@ -534,11 +573,23 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		return person ? MathF.Min( reached / 3f, 1 ) : reached > 0 ? 1 : 0;
 	}
 
-	/// <summary>The game's G_RadiusDamage, with the engine's own push for what is loose.</summary>
+	/// <summary>How fast a blast throws a body that has gone limp.</summary>
 	const float RagdollSpeed = 320;
 
-	static bool Ragdolled( GameObject go ) => go.GetComponentInParent<ModelPhysics>() is { Enabled: true };
+	internal static bool Ragdolled( GameObject go ) => go.GetComponentInParent<ModelPhysics>() is { Enabled: true };
 
+	/// <summary>
+	/// A dead body is many light pieces: a blast throws it all together, and no faster than the game throws one. False for
+	/// anything else, which is left as it was.
+	/// </summary>
+	internal static bool ThrowRagdoll( Rigidbody body, Vector3 push, float damage )
+	{
+		if ( !Ragdolled( body.GameObject ) ) return false;
+		body.Velocity = (body.Velocity + push.Normal * RagdollSpeed * MathF.Min( damage / 100, 1 )).ClampLength( RagdollSpeed * 1.5f );
+		return true;
+	}
+
+	/// <summary>The game's G_RadiusDamage, with the engine's own push for what is loose.</summary>
 	void Hurt( ThrowData thrown, Vector3 origin )
 	{
 		if ( thrown.Radius <= 0 || thrown.InnerDamage <= 0 || thrown.Blast is BlastKind.Flashbang or BlastKind.Smoke ) return;
@@ -576,10 +627,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		{
 			if ( Person( body.GameObject ) is not null ) continue;
 			var (damage, at, push) = ShareOf( body.GameObject );
-			if ( damage <= 0 ) continue;
-			// a dead body is many light pieces: it is thrown all together, and no faster than the game throws one
-			if ( Ragdolled( body.GameObject ) ) body.Velocity = (body.Velocity + push.Normal * RagdollSpeed * MathF.Min( damage / 100, 1 )).ClampLength( RagdollSpeed * 1.5f );
-			else body.ApplyImpulseAt( at, push );
+			if ( damage > 0 && !ThrowRagdoll( body, push, damage ) ) body.ApplyImpulseAt( at, push );
 		}
 		foreach ( var victim in victims )
 		{
@@ -595,6 +643,8 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 	// ---- at each machine ---------------------------------------------------------------------
 
 	IWFx.Instance _light;
+	// what it leaves behind it as it flies: smoke, or the red streak of semtex
+	IWFx.Instance _trail;
 	GameObject _tag;
 	// the two presses of use that set off charges with another weapon out
 	TimeSince _usePressed = 10, _useTapped = 10;
@@ -602,31 +652,34 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 	protected override void OnUpdate()
 	{
 		if ( Application.IsDedicatedServer || Thrown is not { } thrown || ContentMount is not { } mount ) return;
+		_trail ??= IWFx.Play( Scene, mount, thrown.Trail, WorldTransform, GameObject );
 		if ( thrown.Flight is { } flight )
 		{
 			ShowFlight( flight, mount );
 			return;
 		}
 
-		if ( Armed && _light is null )
+		// the lights on C4 and semtex, and the claymore's beams
+		bool lit = Armed || thrown.SticksToPeople;
+		if ( lit && _light is null )
 		{
-			// the light on C4, and the claymore's beams
 			if ( !_tag.IsValid() )
 			{
 				_tag = new GameObject( GameObject, true, "tag_fx" );
 				_tag.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
 				if ( mount.GetShape( thrown.Model )?.Bones.TryGetValue( "tag_fx", out var pose ) == true ) _tag.LocalTransform = pose;
 			}
-			_light = IWFx.Play( Scene, ContentMount, thrown.HasDetonator ? "misc/light_c4_blink" : "misc/claymore_laser", _tag.WorldTransform, _tag );
+			_light = IWFx.Play( Scene, ContentMount, thrown.HasDetonator ? "misc/light_c4_blink" : thrown.SticksToPeople ? "misc/light_semtex_blink" : "misc/claymore_laser", _tag.WorldTransform, _tag );
 		}
-		else if ( !Armed && _light is not null )
+		else if ( !lit && _light is not null )
 		{
 			_light.End();
 			_light = null;
 		}
 
 		if ( thrown.HasDetonator && Thrower.IsValid() && Thrower.GetComponent<PlayerController>() is { IsProxy: false } ) ListenForTaps();
-		if ( !IsCharge && thrown.Blast is BlastKind.Grenade or BlastKind.Flashbang ) DrawWarning( thrown, mount );
+		// the smoke that marks where a delivery goes is nothing to run from
+		if ( !IsCharge && Marks is null && thrown.Blast is BlastKind.Grenade or BlastKind.Flashbang ) DrawWarning( thrown, mount );
 	}
 
 	/// <summary>The game's other way to set off C4: use, tapped twice.</summary>

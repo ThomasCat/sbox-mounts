@@ -44,7 +44,7 @@ public abstract partial class IWGameMount
 	{
 		bool multiplayer = map.StartsWith( "mp_", StringComparison.OrdinalIgnoreCase );
 		var key = Key( XAssetType.Sound, alias );
-		foreach ( var name in (string[])[map, multiplayer ? "localized_" + MultiplayerZone : CampaignZone] )
+		foreach ( var name in (string[])[map, multiplayer ? MultiplayerSoundZone : CampaignZone] )
 		{
 			if ( !_contents.TryGetValue( name, out var contents ) || !contents.ContainsKey( key ) ) continue;
 			if ( GetZone( name ) is { } loaded && loaded.Assets.TryGetValue( key, out var address ) ) return loaded.Zone.ReadSoundAliases( address );
@@ -75,4 +75,31 @@ public abstract partial class IWGameMount
 		var handle = Sound.PlayFile( file, Game.Random.Float( sound.MinVolume, sound.MaxVolume ) * volume, Game.Random.Float( sound.MinPitch, sound.MaxPitch ), 0, fadeIn );
 		return handle.IsValid() ? handle : null;
 	}
+
+	/// <summary>Plays one of a level's sounds at a place in it.</summary>
+	internal SoundHandle PlayAt( string alias, string map, Vector3 position ) => PlayAll( alias, map, position ).FirstOrDefault();
+
+	/// <summary>
+	/// Plays a sound with all those its alias has the game play along with it, at a place or, without one, in the head. The
+	/// first is the alias's own, and null if there is nothing to be heard of that one. What is played along is left out where
+	/// it goes round and round, as nobody would stop it, and where it would be too far off to hear.
+	/// </summary>
+	internal List<SoundHandle> PlayAll( string alias, string map, Vector3? at = null )
+	{
+		var started = new List<SoundHandle>();
+		var done = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		while ( !string.IsNullOrEmpty( alias ) && done.Add( alias ) && PickAlias( alias, map ) is { } sound )
+		{
+			alias = sound.Secondary;
+			if ( done.Count > 1 && (sound.Loops || at is { } far && far.Distance( Sound.Listener.Position ) > sound.MaxDistance) ) continue;
+			var handle = PlayAlias( sound, 1 );
+			started.Add( at is { } place ? IWAmbience.Place( handle, sound, place ) : IWAmbience.InHead( handle ) );
+		}
+		return started;
+	}
+
+	readonly ConcurrentDictionary<string, VehicleSounds> _vehicleSounds = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>The engine sounds of one of the game's vehicles.</summary>
+	internal VehicleSounds EngineOf( string vehicle ) => vehicle is not null && _vehicleSounds.TryGetValue( vehicle, out var sounds ) ? sounds : null;
 }

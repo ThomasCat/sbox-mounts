@@ -18,21 +18,25 @@ public sealed class IWShellShock : BasePostProcess<IWShellShock>, ICameraModifie
 	/// <param name="White">How long before its end the white begins to go.</param>
 	/// <param name="Picture">The same of the picture of what was seen as it began.</param>
 	/// <param name="Kick">How far the view wanders.</param>
+	/// <param name="KickFade">How long before its end the view begins to steady.</param>
 	/// <param name="Others">How loud everything else is.</param>
 	/// <param name="RingPast">How long the ringing goes on after the rest is over.</param>
 	/// <param name="Slow">Whether walking is slowed.</param>
 	/// <param name="SlowLook">Whether looking about is.</param>
-	sealed record Shock( float White, float Picture, float Kick, float Others, float RingPast, bool Slow, bool SlowLook );
+	sealed record Shock( float White, float Picture, float Kick, float KickFade, float Others, float RingPast, bool Slow, bool SlowLook );
 
 	static readonly Dictionary<ShockKind, Shock> Shocks = new()
 	{
-		[ShockKind.Blast] = new( 0, 0, 0.05f, 1, 0, true, false ),
-		[ShockKind.Stun] = new( 7.5f, 15, 0.1f, 0.5f, -1.5f, true, true ),
-		[ShockKind.Flash] = new( 3.5f, 1, 0.05f, 0.05f, 2, false, false ),
+		[ShockKind.Blast] = new( 0, 0, 0.05f, 3, 1, 0, true, false ),
+		[ShockKind.Stun] = new( 7.5f, 15, 0.1f, 3, 0.5f, -1.5f, true, true ),
+		[ShockKind.Flash] = new( 3.5f, 1, 0.05f, 3, 0.05f, 2, false, false ),
 	};
 
-	const float RingFade = 2, BlurTime = 0.4f, BlurFade = 1, KickFade = 3, KickPeriod = 0.75f;
-	const float WalkScale = 0.4f, LookScale = 0.1f, LookFastest = 35, LookFade = 2;
+	const float RingFade = 2, BlurTime = 0.4f, BlurFade = 1, KickPeriod = 0.75f;
+	const float WalkScale = 0.4f, LookScale = 0.1f, LookFade = 2;
+
+	/// <summary>The fastest a stunned player can look about, in degrees a second.</summary>
+	float _lookFastest;
 
 	static IWShellShock _local;
 
@@ -88,6 +92,10 @@ public sealed class IWShellShock : BasePostProcess<IWShellShock>, ICameraModifie
 
 		shock._kind = kind;
 		shock._shock = Shocks[kind];
+		// the games after the first let go of the view sooner after a blast, and do not hold a stunned player as tightly
+		bool later = mount?.Engine >= 4;
+		if ( later && kind == ShockKind.Blast ) shock._shock = shock._shock with { KickFade = 1.5f };
+		shock._lookFastest = later ? 75 : 35;
 		shock._over = time;
 		shock._save = true;
 		if ( kind == ShockKind.Blast || shock._ring is not null || mount is null ) return;
@@ -158,7 +166,7 @@ public sealed class IWShellShock : BasePostProcess<IWShellShock>, ICameraModifie
 	{
 		if ( _shock is not { SlowLook: true } || _over <= 0 ) return;
 		float held = Math.Clamp( _over / LookFade, 0.01f, 1 );
-		float scale = MathX.Lerp( 1, LookScale, held ), most = LookFastest / held * Time.Delta;
+		float scale = MathX.Lerp( 1, LookScale, held ), most = _lookFastest / held * Time.Delta;
 		input.pitch = Math.Clamp( input.pitch * scale, -most, most );
 		input.yaw = Math.Clamp( input.yaw * scale, -most, most );
 	}
@@ -180,7 +188,7 @@ public sealed class IWShellShock : BasePostProcess<IWShellShock>, ICameraModifie
 	void ICameraModifier.ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
 		if ( _shock is null || _over <= 0 || camera != camera.Scene.Camera ) return;
-		float share = MathF.Min( _over / KickFade, 1 );
+		float share = MathF.Min( _over / _shock.KickFade, 1 );
 		float radius = share * share * (3 - 2 * share) * _shock.Kick, at = Time.Now / KickPeriod;
 		var look = view.Rotation;
 		view.Rotation = Rotation.LookAt( look.Forward + look.Left * Wander( at ) * radius + look.Up * Wander( at + 64 ) * radius, look.Up );
@@ -204,7 +212,7 @@ public sealed class IWShellShock : BasePostProcess<IWShellShock>, ICameraModifie
 		if ( _shock is null || !Camera.IsValid() || Camera != Camera.Scene.Camera ) return;
 		float left = _over;
 		if ( left <= 0 ) return;
-		_shader ??= Material.FromShader( "shaders/iw3/shock.shader" );
+		_shader ??= Material.FromShader( "shaders/iw/shock.shader" );
 		if ( _shader is null ) return;
 
 		var size = Camera.ScreenRect.Size;

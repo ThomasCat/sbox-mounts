@@ -5,10 +5,10 @@ namespace IWEngine;
 /// <summary>What the hands do besides firing: a swing of the knife, and putting on and taking off night vision goggles.</summary>
 public sealed partial class IWWeapon : IScenePhysicsEvents
 {
-	[ConVar( "cod4.key_melee", ConVarFlags.Saved, Help = "Key that swings the knife with a Call of Duty 4 weapon out" )]
+	[ConVar( "cod4.key_melee", ConVarFlags.Saved, Help = "Key that swings the knife with a Call of Duty weapon out" )]
 	public static string MeleeKey { get; set; } = "H";
 
-	[ConVar( "cod4.key_nightvision", ConVarFlags.Saved, Help = "Key that puts on and takes off Call of Duty 4's night vision goggles with one of its weapons out" )]
+	[ConVar( "cod4.key_nightvision", ConVarFlags.Saved, Help = "Key that puts on and takes off Call of Duty's night vision goggles with one of its weapons out" )]
 	public static string NightVisionKey { get; set; } = "N";
 
 	/// <summary>The game's player_meleeRange, player_meleeWidth and player_meleeHeight.</summary>
@@ -39,7 +39,12 @@ public sealed partial class IWWeapon : IScenePhysicsEvents
 			Stab( player, info.Data );
 		}
 		if ( _knifeLands is not null ) TurnToTarget( player );
-		if ( info.Data.Thrown is { } thrown ) WorkThrow( player, info, thrown );
+		if ( Streak is not null )
+		{
+			WorkStreak( player, info );
+			if ( AtTablet ) return;
+		}
+		else if ( info.Data.Thrown is { } thrown ) WorkThrow( player, info, thrown );
 		if ( WorkOffhand( info ) ) return;
 		WorkLauncher();
 		if ( KeyPressed( MeleeKey ) ) Melee( player, Info );
@@ -52,6 +57,7 @@ public sealed partial class IWWeapon : IScenePhysicsEvents
 		_lungeSpeed = 0;
 		_handsFree = 0;
 		StopThrow();
+		StopStreak();
 		StopOffhand();
 		base.OnHolstered();
 		LeaveLauncher();

@@ -62,15 +62,23 @@ public sealed class IWAmbience : Component
 	{
 		if ( handle is null ) return null;
 		handle.ListenLocal = true;
+		return InHead( handle );
+	}
+
+	/// <summary>Has a sound that was started for one player heard the same whichever way they face and wherever they go.</summary>
+	internal static SoundHandle InHead( SoundHandle handle )
+	{
+		if ( handle is null ) return null;
 		handle.SpacialBlend = 0;
 		handle.DistanceAttenuation = false;
 		Plain( handle );
 		return handle;
 	}
 
-	// the game neither muffles a sound behind a wall nor with distance
+	// the game neither muffles a sound behind a wall nor with distance, and nothing coming closer sounds higher in it
 	static void Plain( SoundHandle handle )
 	{
+		handle.DopplerScale = 0;
 		handle.OcclusionEnabled = false;
 		handle.ReverbEnabled = false;
 		handle.AirAbsorption = false;
@@ -115,11 +123,7 @@ public sealed class IWAmbience : Component
 			{
 				emitter.Handle = _mount.PlayAlias( emitter.Sound, Volume, 0.2f );
 				if ( emitter.Handle is not { } handle ) { emitter.Sound.MaxDistance = 0; continue; }
-				handle.Position = emitter.Position;
-				handle.Distance = reach;
-				// the game's fade: full to the near distance, then in a straight line to nothing at the far one
-				handle.Falloff = Fade( emitter.Sound.MinDistance / MathF.Max( reach, 1 ) );
-				Plain( handle );
+				Place( handle, emitter.Sound, emitter.Position );
 				emitter.Unplaced = emitter.Sound.Loops;
 			}
 
@@ -130,6 +134,18 @@ public sealed class IWAmbience : Component
 				if ( file.Duration > 0 ) started.Time = Game.Random.Float( 0, file.Duration * 0.95f );
 			}
 		}
+	}
+
+	/// <summary>Puts a sound somewhere in the level, heard as far off as its alias says.</summary>
+	internal static SoundHandle Place( SoundHandle handle, SoundAliasData sound, Vector3 position )
+	{
+		if ( handle is null ) return null;
+		handle.Position = position;
+		handle.Distance = sound.MaxDistance;
+		// the game's fade: full to the near distance, then in a straight line to nothing at the far one
+		handle.Falloff = Fade( sound.MinDistance / MathF.Max( sound.MaxDistance, 1 ) );
+		Plain( handle );
+		return handle;
 	}
 
 	static Curve Fade( float near )

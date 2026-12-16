@@ -34,30 +34,22 @@ sealed class ZoneTextureLoader( string name ) : ResourceLoader<IWGameMount>
 static class TextureUtil
 {
 	static readonly ushort One = BitConverter.HalfToUInt16Bits( (Half)1f );
-	static readonly ushort[] LinearHalf = BuildLinearHalf();
 
 	/// <summary>The light a stored display value stands for.</summary>
 	internal static readonly float[] Linear = Enumerable.Range( 0, 256 ).Select( i => i / 255f ).Select( c => c <= 0.04045f ? c / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f ) ).ToArray();
+	static readonly ushort[] LinearHalf = Halves( Linear ), SquaredHalf = Halves( Enumerable.Range( 0, 256 ).Select( i => i / 255f * (i / 255f) ) );
 
-	static ushort[] BuildLinearHalf()
-	{
-		var table = new ushort[256];
-		for ( int i = 0; i < 256; i++ )
-		{
-			float c = i / 255f;
-			float value = c <= 0.04045f ? c / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f );
-			table[i] = BitConverter.HalfToUInt16Bits( (Half)value );
-		}
-		return table;
-	}
+	static ushort[] Halves( IEnumerable<float> values ) => values.Select( v => BitConverter.HalfToUInt16Bits( (Half)v ) ).ToArray();
 
 	/// <summary>Stored display colours as the light they stand for, in halves, with nothing see-through.</summary>
-	public static byte[] ToLinearHalf( byte[] rgba )
+	/// <param name="squared">Takes that light to be the square of the colour, as the later games do.</param>
+	public static byte[] ToLinearHalf( byte[] rgba, bool squared = false )
 	{
+		var light = squared ? SquaredHalf : LinearHalf;
 		var linear = new byte[rgba.Length * 2];
 		for ( int i = 0; i < rgba.Length; i++ )
 		{
-			ushort half = (i & 3) == 3 ? One : LinearHalf[rgba[i]];
+			ushort half = (i & 3) == 3 ? One : light[rgba[i]];
 			linear[i * 2] = (byte)half;
 			linear[i * 2 + 1] = (byte)(half >> 8);
 		}
@@ -129,15 +121,15 @@ sealed class ProbeTextureLoader( string zoneName, string worldName, int index ) 
 
 		var probes = loaded.Zone.ReadProbes( address );
 		if ( index >= probes.Count ) return null;
-		return GameProbe( loaded.Zone, probes[index].Image, Path, false );
+		return GameProbe( loaded.Zone, probes[index].Image, Path, false, Host.LightsTruly );
 	}
 
 	/// <summary>
-	/// A probe of the game's as a cube. Its colour is stored, and its alpha says how bright that colour really is; the
-	/// game's shaders multiply the two, which is done here unless the alpha is to be kept for a shader that does it. The
-	/// engine reads a probe as true brightness, so one made for it is brought to that too.
+	/// A probe of the game's as a cube, either as it is stored, for the level's own shader, or in the true brightness the
+	/// engine's lighting wants. In Call of Duty 4 its alpha says how bright its colour really is, and the game's shaders
+	/// multiply the two. Since, the alpha is the same pattern in every probe and means nothing, and the colour is squared.
 	/// </summary>
-	internal static Texture GameProbe( Zone zone, uint imageAddress, string name, bool keepAlpha )
+	internal static Texture GameProbe( Zone zone, uint imageAddress, string name, bool stored, bool squared )
 	{
 		var image = zone.ReadImage( imageAddress );
 		if ( image is null || !image.Cube || image.Format != 0x15 || image.Width != image.Height ) return null;
@@ -167,16 +159,17 @@ sealed class ProbeTextureLoader( string zoneName, string worldName, int index ) 
 		// stored blue first
 		for ( int i = 0; i + 3 < data.Length; i += 4 )
 		{
-			int a = keepAlpha ? 255 : data[i + 3];
+			int a = stored || squared ? 255 : data[i + 3];
 			byte blue = data[i];
 			data[i] = (byte)(data[i + 2] * a / 255);
 			data[i + 1] = (byte)(data[i + 1] * a / 255);
 			data[i + 2] = (byte)(blue * a / 255);
-			if ( !keepAlpha ) data[i + 3] = 255;
+			if ( !stored || squared ) data[i + 3] = 255;
 		}
-		if ( !keepAlpha ) data = TextureUtil.ToLinearHalf( data );
+		// eight bits are too few for what is dark
+		if ( !stored ) data = TextureUtil.ToLinearHalf( data, squared );
 
-		var builder = Texture.CreateCube( image.Width, image.Width ).WithName( name ).WithFormat( keepAlpha ? ImageFormat.RGBA8888 : ImageFormat.RGBA16161616F ).WithStaticUsage();
+		var builder = Texture.CreateCube( image.Width, image.Width ).WithName( name ).WithFormat( stored ? ImageFormat.RGBA8888 : ImageFormat.RGBA16161616F ).WithStaticUsage();
 		if ( levels > 1 ) builder = builder.WithMips( levels );
 		return builder.WithData( data, data.Length ).Finish();
 	}

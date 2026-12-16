@@ -30,7 +30,20 @@ public struct IwSkinVertex
 
 public abstract partial class IWGameMount
 {
-	string Shader => $"{ShaderFolder}/generic.shader";
+	/// <summary>
+	/// How much of its surroundings a material mirrors seen straight on and edge on, and the power the angle is raised to
+	/// between them. The last is how strongly the main light glints off it in Call of Duty 4. Since, it is the power that
+	/// brings the stored colour of a reflection probe to true brightness: the material's own only for the techniques named
+	/// for it ("p0"), where the others square it.
+	/// </summary>
+	internal Vector4 Mirror( MaterialData data )
+	{
+		if ( data.EnvMapParms is not { Length: >= 4 } env ) return new Vector4( 0, 0, 1, LightsTruly ? 2 : 0 );
+		float last = !LightsTruly || data.TechniqueSet?.EndsWith( "p0", StringComparison.OrdinalIgnoreCase ) == true && env[3] > 0 ? env[3] : 2;
+		return new Vector4( env[0], env[1], env[2], last );
+	}
+
+	internal string Shader => $"{ShaderFolder}/generic.shader";
 
 	/// <summary>
 	/// Draws what a level is made of, lit by its baked light alone. It has none of the engine's lighting, which makes it a
@@ -98,7 +111,14 @@ public abstract partial class IWGameMount
 		else if ( data.Blend ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		if ( data.TwoSided ) material.SetFeature( "F_RENDER_BACKFACES", 1 );
 		if ( data.DepthOffset > 0 ) material.Set( "g_flDepthOffset", (float)data.DepthOffset );
+		if ( data.Scroll is { } scroll ) material.Set( "g_vScroll", new Vector3( scroll[0], scroll[1], scroll[2] ) );
 		if ( data.Unlit ) material.Set( "g_flUnlit", 1f );
+		if ( data.GlowFace is { } face && data.GlowEdge is { } edge )
+		{
+			material.Set( "g_flUnlit", 1f );
+			material.Set( "g_vGlowFace", new Vector3( face[0], face[1], face[2] ) );
+			material.Set( "g_vGlowEdge", new Vector3( edge[0], edge[1], edge[2] ) );
+		}
 		if ( data.Falloff ) material.Set( "g_flFalloff", 1f );
 		if ( data.Reflex )
 		{
@@ -120,9 +140,9 @@ public abstract partial class IWGameMount
 		{
 			material.Set( "g_tSpecular", specular );
 			material.Set( "g_flHasSpecular", 1f );
-			if ( !data.Unlit && data.EnvMapParms is { Length: >= 4 } env )
+			if ( !data.Unlit && data.EnvMapParms is not null )
 			{
-				material.Set( "g_vEnvMapParms", new Vector4( env[0], env[1], env[2], env[3] ) );
+				material.Set( "g_vEnvMapParms", Mirror( data ) );
 				material.Set( "g_flMirror", 1f );
 			}
 		}

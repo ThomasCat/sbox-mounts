@@ -99,29 +99,22 @@ public sealed partial class IWGrenade
 	void ShowDud( Vector3 position, Vector3 normal, int surface )
 	{
 		if ( Application.IsDedicatedServer || Thrown is not { Flight: { } flight } thrown || ContentMount is not { } mount ) return;
-		const int dudRow = 11;
 		var frame = new Transform( position, Rotation.LookAt( normal ) );
-		IWFx.Play( Scene, mount, flight.DudEffect ?? mount.ImpactEffect( dudRow, surface ), frame );
+		IWFx.Play( Scene, mount, flight.DudEffect ?? mount.DudEffect( surface ), frame );
 		mount.PlaySound( flight.DudSound, position );
 	}
 
 	// ---- at each machine ---------------------------------------------------------------------
 
-	IWFx.Instance _trail;
 	SoundHandle _hum;
 
-	/// <summary>Its smoke, and the sound of it going by, which is played again each time it runs out.</summary>
+	/// <summary>The sound of it going by, which is played again each time it runs out.</summary>
 	void ShowFlight( FlightData flight, IWGameMount mount )
 	{
-		_trail ??= IWFx.Play( Scene, mount, flight.Trail, WorldTransform, GameObject );
 		if ( flight.Sound is null ) return;
 		if ( _hum is not { IsPlaying: true } ) _hum = mount.PlaySound( flight.Sound, WorldPosition );
 		if ( _hum is not null ) _hum.Position = WorldPosition;
 	}
 
-	void EndFlight()
-	{
-		_trail?.Stop();
-		_hum?.Stop();
-	}
+	void EndFlight() => _hum?.Stop();
 }

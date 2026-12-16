@@ -87,7 +87,8 @@ public static class Scripts
 	}
 
 	/// <summary>The last fog a piece of script sets: the start, how far past it half is hidden, and the colour.</summary>
-	internal static FogData FogIn( string script )
+	/// <param name="opacity">Whether the sixth number is the most it hides, as it is since Modern Warfare 2, and not a time.</param>
+	internal static FogData FogIn( string script, bool opacity = false )
 	{
 		// cargoship gives its fog through variables it has just set
 		var known = new Dictionary<string, float>( StringComparer.OrdinalIgnoreCase );
@@ -117,6 +118,7 @@ public static class Scripts
 			var values = match.Groups["fog"].Value.Split( ',' ).Select( Value ).ToArray();
 			if ( values.Length < 5 || values.Take( 5 ).Any( v => v is null ) || values[1] <= 0 ) continue;
 			fog = new FogData { Start = values[0].Value, Halfway = values[1].Value, Color = [values[2].Value, values[3].Value, values[4].Value] };
+			if ( opacity ) fog.MaxOpacity = Math.Clamp( values.ElementAtOrDefault( 5 ) ?? 1, 0, 1 );
 		}
 		return fog;
 	}
@@ -212,7 +214,8 @@ public static class Scripts
 	/// thing made: a create starts the object, a part starts another part, a state adds a state to the last part, and the
 	/// rest (effects, sounds, an explosion) belong to the last state.
 	/// </summary>
-	public static Dictionary<string, DestructibleType> ReadDestructibleTypes( string script )
+	/// <param name="first">Whether the script is of Call of Duty 4's kind, whose calls take less than later ones.</param>
+	public static Dictionary<string, DestructibleType> ReadDestructibleTypes( string script, bool first )
 	{
 		var types = new Dictionary<string, DestructibleType>( StringComparer.OrdinalIgnoreCase );
 		if ( string.IsNullOrEmpty( script ) ) return types;
@@ -246,7 +249,7 @@ public static class Scripts
 			for ( int i = 0; i < function.Parameters.Length; i++ )
 				variables[function.Parameters[i]] = i < arguments.Count ? Evaluate( arguments[i], variables ) : null;
 
-			var type = BuildDestructible( function.Body, variables );
+			var type = BuildDestructible( function.Body, variables, first );
 			if ( type is null || type.Parts.Count == 0 ) continue;
 			type.Name = name;
 			types[name] = type;
@@ -254,7 +257,7 @@ public static class Scripts
 		return types;
 	}
 
-	static DestructibleType BuildDestructible( string body, Dictionary<string, object> variables )
+	static DestructibleType BuildDestructible( string body, Dictionary<string, object> variables, bool first )
 	{
 		DestructibleType type = null;
 		DestructibleState last = null;
@@ -273,37 +276,48 @@ public static class Scripts
 			switch ( statement.Groups[3].Value.ToLowerInvariant() )
 			{
 				case "destructible_create":
-					type = new DestructibleType();
-					type.Parts.Add( [last = new DestructibleState { Health = Number( 1 ), DamageCause = Text( 4 ) }] );
+					// the later kind has the bone that stands for the whole object ahead of the rest
+					int shift = first ? 0 : 1;
+					type = new DestructibleType { BaseTag = first ? null : Text( 1 ), First = first };
+					type.Parts.Add( [last = new DestructibleState { Health = Number( 1 + shift ), DamageCause = Text( 4 + shift ) }] );
 					break;
 				case "destructible_part" when type is not null:
-					type.Parts.Add( [last = new DestructibleState { Tag = Text( 0 ), Model = Text( 1 ), Health = Number( 2 ), DamageCause = Text( 5 ), AlsoDamageParent = Number( 6 ), PhysicsOnExplosion = Number( 7 ) }] );
+					type.Parts.Add( [last = new DestructibleState { Tag = Text( 0 ), Model = Text( 1 ), Health = Number( 2 ), DamageCause = Text( 5 ), AlsoDamageParent = Number( 6 ), PhysicsOnExplosion = Number( 7 ), ReceiveFromParent = Number( 9 ) }] );
 					break;
 				case "destructible_state" when type is not null:
 					type.Parts[^1].Add( last = new DestructibleState { Tag = Text( 0 ), Model = Text( 1 ), Health = Number( 2 ), DamageCause = Text( 5 ) } );
 					break;
-				case "destructible_fx" when last is not null:
-					(last.FxTag, last.Fx) = (Text( 0 ), Text( 1 ));
-					last.FxUseTagAngles = a.Count < 3 || a[2] is not false;
+				case "destructible_splash_damage_scaler" when last is not null:
+					last.SplashScale = Number( 0 );
 					break;
-				case "destructible_loopfx" when last is not null:
-					(last.LoopFxTag, last.LoopFx, last.LoopFxRate) = (Text( 0 ), Text( 1 ), Number( 2 ) ?? 1);
+				case "destructible_fx" when last is not null && Text( 1 ) is { } fx:
+					if ( first ) last.Fx.Clear();
+					// the game picks one of the groups a state's effects are in; the first stands for them all here
+					if ( Number( 4 ) is not > 0 ) last.Fx.Add( (fx, Text( 0 ), a.Count < 3 || a[2] is not false, Text( 3 )?.ToLowerInvariant()) );
+					break;
+				case "destructible_loopfx" when last is not null && Text( 1 ) is { } loopFx:
+					if ( first ) last.LoopFx.Clear();
+					last.LoopFx.Add( (loopFx, Text( 0 ), Number( 2 ) ?? 1) );
 					break;
 				case "destructible_healthdrain" when last is not null:
 					(last.DrainAmount, last.DrainInterval) = (Number( 0 ) ?? 0, Number( 1 ) ?? 1);
 					break;
 				case "destructible_sound" when last is not null && Text( 0 ) is { } sound:
-					last.Sounds.Add( (sound, Text( 1 )?.ToLowerInvariant()) );
+					if ( Number( 2 ) is not > 0 ) last.Sounds.Add( (sound, Text( 1 )?.ToLowerInvariant()) );
 					break;
 				case "destructible_loopsound" when last is not null && Text( 0 ) is { } loop:
 					last.LoopSounds.Add( (loop, Text( 1 )?.ToLowerInvariant()) );
 					break;
 				case "destructible_physics" when last is not null:
-					last.Physics = true;
+					last.Physics.Add( (Text( 0 ), a.Count > 1 ? a[1] as float[] : null) );
 					break;
 				case "destructible_explode" when last is not null:
 					last.Explodes = true;
-					(last.ForceMin, last.ForceMax, last.Range, last.MinDamage, last.MaxDamage) = (Number( 0 ) ?? 0, Number( 1 ) ?? 0, Number( 2 ) ?? 0, Number( 3 ) ?? 0, Number( 4 ) ?? 0);
+					(last.ForceMin, last.ForceMax, last.Range) = (Number( 0 ) ?? 0, Number( 1 ) ?? 0, Number( 2 ) ?? 0);
+					// the later kind has a range for each game, the fourth being multiplayer's
+					if ( first ) (last.MinDamage, last.MaxDamage) = (Number( 3 ) ?? 0, Number( 4 ) ?? 0);
+					else (last.Range, last.MinDamage, last.MaxDamage) = (Number( 3 ) ?? last.Range, Number( 4 ) ?? 0, Number( 5 ) ?? 0);
+					last.OriginOffset = Number( 7 ) ?? 80;
 					break;
 			}
 		}
@@ -330,11 +344,14 @@ public static class Scripts
 	}
 
 	/// <summary>
-	/// The value of one of the script's expressions: a string, a number, true or false, a variable, or those joined with
-	/// '+'. Anything else, such as an animation, is null.
+	/// The value of one of the script's expressions: a string, a number, true or false, three numbers in brackets, a
+	/// variable, or those joined with '+'. Anything else, such as an animation, is null.
 	/// </summary>
 	static object Evaluate( string expression, Dictionary<string, object> variables )
 	{
+		if ( Regex.Match( expression, @"^\s*\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)\s*$" ) is { Success: true } vector )
+			return new float[] { float.Parse( vector.Groups[1].Value, CultureInfo.InvariantCulture ), float.Parse( vector.Groups[2].Value, CultureInfo.InvariantCulture ), float.Parse( vector.Groups[3].Value, CultureInfo.InvariantCulture ) };
+
 		object total = null;
 		bool any = false;
 		foreach ( var raw in Regex.Split( expression, "\\+(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)" ) )

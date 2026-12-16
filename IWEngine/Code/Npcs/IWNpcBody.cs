@@ -201,15 +201,25 @@ public sealed class IWNpcBody : Component
 	}
 
 	/// <summary>The animations of a way of moving: forward, back, left and right.</summary>
-	static string[] Ways( Gait gait ) => gait switch
+	string[] Ways( Gait gait )
 	{
-		Gait.Walk => ["walk_lowready_F", "walk_lowready_B", "walk_lowready_L", "walk_lowready_R"],
-		Gait.CqbWalk => ["walk_CQB_F", "walk_lowready_B", "walk_lowready_L", "walk_lowready_R"],
-		Gait.Run => ["run_lowready_F", "run_lowready_B", "run_lowready_L", "run_lowready_R"],
-		Gait.RunAndGun => ["run_n_gun_F", "run_n_gun_B", "run_n_gun_L", "run_n_gun_R"],
-		Gait.Sprint => ["sprint1_loop"],
-		Gait.CrouchRun => ["crouch_fastwalk_F", "crouch_fastwalk_B", "crouch_fastwalk_L", "crouch_fastwalk_R"],
-		Gait.Dog => ["german_shepherd_run"],
+		if ( _ways.TryGetValue( gait, out var known ) ) return known;
+		if ( ContentMount is not { IsMounted: true } mount ) return [];
+		return _ways[gait] = [.. WaysOf( gait ).Select( names => mount.FirstAnim( names ) ?? names[0] )];
+	}
+
+	readonly Dictionary<Gait, string[]> _ways = [];
+
+	// where the games have other names for one, all of them
+	static string[][] WaysOf( Gait gait ) => gait switch
+	{
+		Gait.Walk => [["walk_lowready_F", "walk_forward"], ["walk_lowready_B", "walk_backward"], ["walk_lowready_L", "walk_left"], ["walk_lowready_R", "walk_right"]],
+		Gait.CqbWalk => [["walk_CQB_F"], ["walk_lowready_B", "walk_backward"], ["walk_lowready_L", "walk_left"], ["walk_lowready_R", "walk_right"]],
+		Gait.Run => [["run_lowready_F"], ["run_lowready_B", "run_n_gun_B"], ["run_lowready_L", "run_n_gun_L"], ["run_lowready_R", "run_n_gun_R"]],
+		Gait.RunAndGun => [["run_n_gun_F"], ["run_n_gun_B"], ["run_n_gun_L"], ["run_n_gun_R"]],
+		Gait.Sprint => [["sprint1_loop"]],
+		Gait.CrouchRun => [["crouch_fastwalk_F"], ["crouch_fastwalk_B"], ["crouch_fastwalk_L"], ["crouch_fastwalk_R"]],
+		Gait.Dog => [["german_shepherd_run"]],
 		_ => [],
 	};
 
@@ -450,10 +460,10 @@ public sealed class IWNpcBody : Component
 		var weapon = (GetComponent<BaseCombatNpc>()?.Weapon as IWWeapon)?.Info?.Data;
 		switch ( note )
 		{
-			case "attach clip left" or "attach clip right": _gunClipGone = true; Hold( weapon?.ClipModel ); break;
+			case "attach clip left" or "attach clip right": _gunClipGone = true; Hold( weapon?.ClipModel ?? ContentMount?.SoldierNumbers( weapon?.Name )?.ClipModel ); break;
 			case "detach clip left" or "detach clip right": _gunClipGone = false; DropHeld(); break;
 			case "drop clip": _gunClipGone = true; break;
-			case "grenade_left" or "grenade_right": Hold( ContentMount?.GetWeaponData( "frag_grenade_mp" )?.WorldModel ); break;
+			case "grenade_left" or "grenade_right": Hold( ContentMount?.GetWeaponData( "frag_grenade_mp" )?.HeldModel ); break;
 			case "grenade_throw" or "grenade throw" or "end": _gunClipGone = false; DropHeld(); break;
 		}
 	}

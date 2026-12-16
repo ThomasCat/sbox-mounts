@@ -23,8 +23,10 @@ public sealed partial class IWNpc
 
 	float _nextBlind, _nextSuppress, _nextPeek;
 
-	static string Any( params string[] names ) => Game.Random.FromArray( names );
-	static string Nth( string stem, int count ) => stem + Game.Random.Int( 1, count );
+	// of the animations named, which are all that either game has, one of those his own has
+	string Any( params string[] names ) => ContentMount?.AnyAnim( names );
+	string First( params string[] names ) => ContentMount?.FirstAnim( names );
+	string Nth( string stem, int count ) => Any( [.. Enumerable.Range( 1, count ).Select( i => stem + i )] );
 
 	/// <summary>The game's name for an animation in the kind of cover he is in, or null if it has none for that.</summary>
 	string HideAnim( string what ) => (Spot?.Kind, _crouched, what) switch
@@ -42,6 +44,8 @@ public sealed partial class IWNpc
 		(CoverKind.Left, true, "reload") => Any( "CornerCrL_reloadA", "CornerCrL_reloadB" ),
 		(CoverKind.Left, true, "look") => "CornerCrL_look_fast",
 		(CoverKind.Left, true, "grenade") => Any( "CornerCrL_grenadeA", "CornerCrL_grenadeB" ),
+		(CoverKind.Left, true, "pain") => Any( "CornerCrL_painB" ),
+		(CoverKind.Left, true, "death") => Any( "CornerCrL_death_side", "CornerCrL_death_back" ),
 
 		(CoverKind.Right, false, "idle") => "corner_standR_alert_idle",
 		(CoverKind.Right, false, "twitch") => Nth( "corner_standR_alert_twitch0", 7 ),
@@ -56,6 +60,8 @@ public sealed partial class IWNpc
 		(CoverKind.Right, true, "twitch") => Nth( "CornerCrR_alert_twitch_v", 3 ),
 		(CoverKind.Right, true, "reload") => Any( "CornerCrR_reloadA", "CornerCrR_reloadB" ),
 		(CoverKind.Right, true, "grenade") => "CornerCrR_grenadeA",
+		(CoverKind.Right, true, "pain") => Any( "CornerCrR_alert_painA", "CornerCrR_alert_painC" ),
+		(CoverKind.Right, true, "death") => Any( "CornerCrR_alert_death_slideout", "CornerCrR_alert_death_back" ),
 
 		(CoverKind.Stand, _, "idle") => "coverstand_hide_idle",
 		(CoverKind.Stand, _, "twitch") => Nth( "coverstand_hide_idle_twitch0", 5 ),
@@ -73,6 +79,7 @@ public sealed partial class IWNpc
 		(CoverKind.Crouch, _, "look") => "covercrouch_hide_look",
 		(CoverKind.Crouch, _, "grenade") => Any( "covercrouch_grenadeA", "covercrouch_grenadeB" ),
 		(CoverKind.Crouch, _, "blind") => Nth( "covercrouch_blindfire_", 4 ),
+		(CoverKind.Crouch, _, "pain") => Any( "covercrouch_pain_right", "covercrouch_pain_front", "covercrouch_pain_left_3" ),
 		(CoverKind.Crouch, _, "death") => Nth( "covercrouch_death_", 3 ),
 		_ => null,
 	};
@@ -200,7 +207,7 @@ public sealed partial class IWNpc
 	/// <summary>How he stands to shoot out of cover: the animations out to it and back, the pose, and the way he faces in it.</summary>
 	readonly record struct Stand( string Out, string Pose, AimSet Aim, string Back, float Yaw );
 
-	static string Version( string stem, int count ) => Game.Random.Int( 1, count ) is > 1 and var i ? $"{stem}_v{i}" : stem;
+	string Version( string stem, int count ) => Any( [.. Enumerable.Range( 1, count ).Select( i => i > 1 ? $"{stem}_v{i}" : stem )] );
 
 	Stand ChooseStand( CoverSpot spot, Vector3 at )
 	{

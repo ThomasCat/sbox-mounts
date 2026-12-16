@@ -155,16 +155,21 @@ public sealed class IWBreakable : Component, Component.IDamageable, Component.IP
 
 			case PropKind.Breakable:
 				Taken += damage.Damage;
-				// the game gives a plate health for two or three shots, the first of which throws it out of sight; here any
-				// shot, blow or blast shatters it, and only knocks wear it down
+				// the game gives a plate health for two or three shots, the first of which throws it out of sight, a suitcase
+				// health for three to nine, and a cardboard box or a potted plant for two or three; here any shot, blow or
+				// blast is enough, and only knocks wear them down
 				bool knock = damage.Tags.Has( "impact" ) || damage.Tags.Has( "physics" );
-				if ( Taken < BreakHealth && (!IsPlate || knock) ) return;
+				if ( Taken < BreakHealth && (!IsFlimsy || knock) ) return;
 				Broken = true;
 				Shatter( WorldTransform.WithScale( 1 ) );
 				GameObject.Destroy();
 				break;
 		}
 	}
+
+	/// <summary>A plate, a suitcase, a box of cardboard or paper, or a plant in its pot.</summary>
+	bool IsFlimsy => BreakHealth < float.MaxValue
+		&& ((string[])["com_plate_round", "ap_luggage", "com_cardboardbox", "com_copypaper", "com_potted_"]).Any( p => ModelName?.StartsWith( p, StringComparison.OrdinalIgnoreCase ) == true );
 
 	bool IsPlate => BreakHealth < float.MaxValue && ModelName?.StartsWith( "com_plate_round", StringComparison.OrdinalIgnoreCase ) == true;
 

@@ -114,7 +114,7 @@ public sealed partial class IWNpc
 
 	void LoseFoe()
 	{
-		if ( _foe is { } foe && !IsLiveTarget( foe.Who ) && Game.Random.Float() < 0.4f ) Call( "inform_killfirm_infantry", 5 );
+		if ( _foe is { } foe && !IsLiveTarget( foe.Who ) && Game.Random.Float() < 0.4f ) Call( 5, "inform_killfirm_infantry", "inform_killfirm_generic" );
 		_foe = null;
 		_nextThreat = 0;
 		StopShooting();
@@ -179,7 +179,7 @@ public sealed partial class IWNpc
 	/// <summary>He tells those of his side near him of someone he has just seen.</summary>
 	void Tell( Contact contact )
 	{
-		if ( !IsDog && Game.Random.Float() < 0.6f ) Call( Game.Random.FromList( new List<string> { "threat_infantry_generic", "threat_infantry_exposed", "inform_contact_generic", "order_attack_infantry" } ) );
+		if ( !IsDog && Game.Random.Float() < 0.6f ) Call( 4, "threat_infantry_generic", "threat_infantry_exposed", "inform_contact_generic", "order_attack_infantry", "exposed_open", "exposed_acquired", "hostile_burst" );
 		foreach ( var soldier in Battle.Soldiers )
 			if ( soldier != this && soldier.IsValid() && soldier.SameSide( this ) && soldier.WorldPosition.Distance( WorldPosition ) < IWBattle.NewEnemyRange ) soldier.Learn( contact.Who, contact.Who.WorldPosition );
 	}

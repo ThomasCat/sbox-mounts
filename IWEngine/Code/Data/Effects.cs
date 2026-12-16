@@ -40,7 +40,7 @@ public struct FxVisualSample
 	public float Scale, ScaleAmplitude;
 }
 
-/// <summary>An element of an effect, as the 0xFC-byte FxElemDef holds it.</summary>
+/// <summary>An element of an effect, as the game's FxElemDef holds it.</summary>
 public sealed class FxElemData
 {
 	public const int RandomRoll = 0x8, SpawnRelative = 0x2, OffsetMask = 0x30, OffsetSphere = 0x10, OffsetCylinder = 0x20, RunMask = 0xC0,

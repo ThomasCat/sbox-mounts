@@ -1,9 +1,10 @@
 namespace IWEngine.Formats;
 
-public enum WeaponKind { Bullet, Grenade, Projectile, Binoculars }
-public enum WeaponClass { Rifle, MachineGun, Smg, Spread, Pistol, Grenade, RocketLauncher, Turret, NonPlayer, Item }
-public enum WeaponInventory { Primary, Offhand, Item, AltMode }
-public enum WeaponFire { FullAuto, SingleShot, Burst2, Burst3, Burst4 }
+// The kinds of each thing that any of the games has. Each numbers them its own way, which its zone turns into these.
+public enum WeaponKind { Bullet, Grenade, Projectile, Binoculars, RiotShield }
+public enum WeaponClass { Rifle, Sniper, MachineGun, Smg, Spread, Pistol, Grenade, RocketLauncher, Turret, ThrowingKnife, NonPlayer, Item }
+public enum WeaponInventory { Primary, Offhand, Item, AltMode, Exclusive, Scavenger }
+public enum WeaponFire { FullAuto, SingleShot, Burst2, Burst3, Burst4, DoubleBarrel }
 
 /// <summary>What a thrown weapon does when its time is up.</summary>
 public enum BlastKind { Grenade, Rocket, Flashbang, None, Dud, Smoke, Heavy }
@@ -27,6 +28,7 @@ public sealed class ThrowData
 	/// <summary>Whether it turns over as it flies, and whether its thrower cannot move while throwing it.</summary>
 	public bool Tumbles, HoldsStill;
 	public Stickiness Sticks;
+	public bool SticksToPeople;
 	/// <summary>The damage of its blast in the middle and at its radius, and the radius a flash is at its full within.</summary>
 	public int InnerDamage, OuterDamage, Radius, RadiusMin;
 	/// <summary>How far off straight ahead its blast reaches.</summary>
@@ -36,8 +38,10 @@ public sealed class ThrowData
 	public int ImpactRow;
 	public string BlastEffect, BlastSound;
 	/// <summary>For each surface, the share of its speed it keeps sliding along it and striking it square, and the sound.</summary>
-	public float[] BounceAlong = new float[29], BounceInto = new float[29];
-	public string[] BounceSounds = new string[29];
+	public float[] BounceAlong = new float[Contents.SurfaceTypes.Length], BounceInto = new float[Contents.SurfaceTypes.Length];
+	public string[] BounceSounds = new string[Contents.SurfaceTypes.Length];
+	/// <summary>The smoke or light it leaves behind it as it flies.</summary>
+	public string Trail;
 	/// <summary>Set for what a launcher fires, which goes off at what it strikes.</summary>
 	public FlightData Flight;
 }
@@ -53,8 +57,8 @@ public sealed class FlightData
 	public float LifeTime;
 	/// <summary>A rocket's wander: how far it goes before it starts, how often it changes, and the fastest it turns in a second.</summary>
 	public float WanderDistance, WanderTime, WanderTurn;
-	/// <summary>The smoke it leaves, what it sounds like going by, and what a dud does when it breaks up.</summary>
-	public string Trail, Sound, DudEffect, DudSound;
+	/// <summary>What it sounds like going by, and what a dud does when it breaks up.</summary>
+	public string Sound, DudEffect, DudSound;
 }
 
 public sealed class WeaponData
@@ -63,7 +67,7 @@ public sealed class WeaponData
 	public ThrowData Thrown;
 	/// <summary>What it fires, set for a launcher of grenades or rockets.</summary>
 	public ThrowData Launched;
-	/// <summary>The weapon's other mode, such as the grenade launcher under a rifle's barrel, by name.</summary>
+	/// <summary>The weapon's other mode, such as the grenade launcher or shotgun under a rifle's barrel, by name.</summary>
 	public string AltWeapon;
 	/// <summary>How long it takes to change to this weapon from its other mode, in seconds.</summary>
 	public float AltRaiseTime;
@@ -86,6 +90,8 @@ public sealed class WeaponData
 	public Vector2[][] AccuracyGraphs = new Vector2[2][];
 	/// <summary>What its bullets count as where they strike: a row of the game's effects for each surface, and the start of the sound's name.</summary>
 	public int BulletRow;
+	/// <summary>The same as the game numbers it, which for the guns of aircraft and sentries is the row itself.</summary>
+	public int ImpactKind;
 	public string BulletSound;
 	public WeaponKind Kind;
 	public WeaponClass Class;
@@ -99,13 +105,21 @@ public sealed class WeaponData
 	/// left lower leg, right and left foot, and the gun.
 	/// </summary>
 	public float[] LocationDamage;
-	public int ExplosionRadius, ExplosionDamage, ProjectileSpeed;
+	public int ExplosionRadius, ExplosionDamage, ExplosionMinDamage, ProjectileSpeed;
+	/// <summary>What is seen of its shells on their way and as they go off, and what is heard of that.</summary>
+	public string ShellTrail, ShellBlast, ShellSound;
+	/// <summary>The streak its bullets draw, if any.</summary>
+	public TracerData Tracer;
 	/// <summary>Times in seconds.</summary>
 	public float MeleeDelay, MeleeTime;
 	/// <summary>The same for a swing that lunges, and how long the gun takes to come back up after either.</summary>
 	public float MeleeChargeDelay, MeleeChargeTime, QuickRaiseTime, QuickDropTime;
-	/// <summary>For a grenade, which of the game's keys throws it: 1 for frags, 2 and 3 for the special ones.</summary>
-	public int OffhandClass;
+	/// <summary>Whether the game's key for smoke, stun and flash grenades throws it, rather than the one for frags.</summary>
+	public bool IsSpecial;
+	/// <summary>Whether it is thrown to go off by itself, and not a charge that is set.</summary>
+	public bool IsGrenade;
+	/// <summary>The model to show in the world and in others' hands, where a grenade's own may be a bag of them.</summary>
+	public string HeldModel;
 	/// <summary>
 	/// Putting on night vision goggles, in seconds: how long it takes, when the view has gone black, and when the goggles
 	/// come on. Then taking them off: how long it takes, when they go off, and when the view starts to come back.
@@ -179,4 +193,13 @@ public sealed class WeaponData
 	/// <summary>Sound aliases played by animation events of the given names.</summary>
 	public Dictionary<string, string> NoteSounds = new( StringComparer.OrdinalIgnoreCase );
 	public List<string> HideTags = [];
+}
+
+/// <summary>The streak of light a bullet draws: every how many shots, how fast it goes, how long and wide it is, and its colours from its tail to its head.</summary>
+public sealed class TracerData
+{
+	public string Material;
+	public int Every;
+	public float Speed, Length, Width;
+	public float[][] Colors;
 }

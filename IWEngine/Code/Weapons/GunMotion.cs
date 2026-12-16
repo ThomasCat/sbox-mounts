@@ -46,7 +46,7 @@ sealed class GunMotion
 	/// Whether the view bobs at a sprint as it does in the game. Off unless asked for: the player here sprints faster than
 	/// the game's, and the steps then shake the view too quickly.
 	/// </summary>
-	[ConVar( "cod4.sprintbob", ConVarFlags.Saved, Help = "Bob the view while sprinting with a Call of Duty 4 weapon" )]
+	[ConVar( "cod4.sprintbob", ConVarFlags.Saved, Help = "Bob the view while sprinting with a Call of Duty weapon" )]
 	public static bool SprintViewBob { get; set; }
 
 	public void Update( WeaponData d, float dt, Angles view, Vector3 velocity, bool onGround, bool crouched, float aim, float gravity, bool sprinting = false )

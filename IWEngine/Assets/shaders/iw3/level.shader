@@ -100,7 +100,7 @@ float g_flRoughness < Default( 0.9 ); >;
 // colour. They are in a buffer and not constants, since the renderer keeps a new record of every material for each value
 // its constants take and never lets one go: lights that flicker filled its table until it could draw no more.
 #define FX_LIGHTS 6
-StructuredBuffer<float4> g_FxLights < Attribute( "Cod4FxLights" ); >;
+StructuredBuffer<float4> g_FxLights < Attribute( "IWFxLights" ); >;
 
 #endif
 
@@ -169,10 +169,11 @@ float3 FxLight( float4 light, float3 color, float3 world, float3 N )
 	return color * ( falloff * saturate( dot( to / max( distance, 0.001 ), N ) ) );
 }
 
+// the effects give their lights in true brightness, whichever game they are from
 float3 FxLights( float3 world, float3 N )
 {
 	float3 sum = 0;
-	for ( uint i = 0; i < FX_LIGHTS; i++ ) sum += FxLight( g_FxLights[i * 2], g_FxLights[i * 2 + 1].rgb, world, N );
+	for ( uint i = 0; i < FX_LIGHTS; i++ ) sum += FxLight( g_FxLights[i * 2], pow( max( g_FxLights[i * 2 + 1].rgb, 0 ), 1 / 2.2 ), world, N );
 	return sum;
 }
 

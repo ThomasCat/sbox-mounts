@@ -12,14 +12,21 @@ public abstract partial class IWGameMount
 	internal string ImpactEffect( int row, int surface ) =>
 		row >= 0 && row < Impacts.Length && surface >= 0 && surface < Impacts[row].Length ? Impacts[row][surface] : null;
 
+	/// <summary>The row of what is thrown and lands without going off.</summary>
+	internal int BounceRow => Engine < 4 ? 8 : 11;
+	/// <summary>What is seen of a launched grenade that breaks up, where it has no effect of its own for that.</summary>
+	internal string DudEffect( int surface ) => Engine < 4 ? ImpactEffect( 11, surface ) : null;
+
 	// after the surfaces, each row has an effect for a body: hit and killed, in the body and in the head
-	const int Wound = 29, FatalWound = 30, HeadWound = 31, FatalHeadWound = 32;
+	int WoundColumn( bool head, bool fatal ) => (Engine < 4 ? FirstSurfaces : Contents.SurfaceTypes.Length) + (head ? 2 : 0) + (fatal ? 1 : 0);
+	/// <summary>How many surfaces Call of Duty 4 has.</summary>
+	const int FirstSurfaces = 29;
 
 	/// <summary>A bullet that strikes someone: a puff of blood where it goes in, and the sound of it.</summary>
 	internal void Bleed( Scene scene, WeaponData weapon, Transform at )
 	{
 		if ( Application.IsDedicatedServer ) return;
-		IWFx.Play( scene, this, ImpactEffect( weapon?.BulletRow ?? 0, Wound ), at );
+		IWFx.Play( scene, this, ImpactEffect( weapon?.BulletRow ?? 0, WoundColumn( false, false ) ), at );
 		PlaySound( $"{weapon?.BulletSound ?? "bullet_small"}_flesh", at.Position );
 	}
 
@@ -27,7 +34,7 @@ public abstract partial class IWGameMount
 	internal void BleedOut( Scene scene, int row, bool head, Vector3 at, Vector3 way )
 	{
 		if ( Application.IsDedicatedServer ) return;
-		int column = head ? FatalHeadWound : FatalWound;
+		int column = WoundColumn( head, true );
 		IWFx.Play( scene, this, ImpactEffect( row, column ), new Transform( at, Rotation.LookAt( -way ) ) );
 		IWFx.Play( scene, this, ImpactEffect( row + 1, column ), new Transform( at + way * (head ? 8 : 12), Rotation.LookAt( way ) ) );
 	}
@@ -37,7 +44,7 @@ public abstract partial class IWGameMount
 	{
 		if ( Application.IsDedicatedServer ) return;
 		for ( int row = 0; row < 8; row++ )
-			for ( int column = Wound; column <= FatalHeadWound; column++ ) GetEffect( ImpactEffect( row, column ) );
+			for ( int column = WoundColumn( false, false ); column <= WoundColumn( true, true ); column++ ) GetEffect( ImpactEffect( row, column ) );
 	}
 
 	/// <summary>Reads what throwing something needs before it is thrown, so the first one to go off does not hold up the game.</summary>
@@ -46,11 +53,8 @@ public abstract partial class IWGameMount
 		if ( Application.IsDedicatedServer ) return;
 		LoadModel( thrown.Model );
 		GetEffect( thrown.BlastEffect );
-		if ( thrown.Flight is { } flight )
-		{
-			GetEffect( flight.Trail );
-			GetEffect( flight.DudEffect );
-		}
+		GetEffect( thrown.Trail );
+		if ( thrown.Flight is { } flight ) GetEffect( flight.DudEffect );
 		if ( thrown.ImpactRow < 0 ) return;
 		foreach ( var surface in (string[])["default", "concrete", "dirt", "metal", "wood"] )
 			GetEffect( ImpactEffect( thrown.ImpactRow, IWSurface.Index( surface ) ) );

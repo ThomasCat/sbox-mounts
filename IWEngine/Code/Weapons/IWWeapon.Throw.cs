@@ -28,7 +28,7 @@ public sealed partial class IWWeapon
 	/// <summary>Nothing left to fire or to throw.</summary>
 	internal bool Spent => Info?.Data.Thrown is null ? Clip1 == 0 : !HasPrimaryAmmo();
 
-	bool IsGrenade => Info?.Data is { Thrown: not null, Inventory: WeaponInventory.Offhand };
+	bool IsGrenade => Info?.Data.IsGrenade == true;
 
 	/// <summary>The detonator is worth having out for as long as there are charges to set off.</summary>
 	public override bool ShouldAvoid => base.ShouldAvoid && !OtherHasAmmo
@@ -59,6 +59,7 @@ public sealed partial class IWWeapon
 
 	void WorkThrow( PlayerController player, WeaponInfo info, ThrowData thrown )
 	{
+		if ( IsInsertion ) WatchFooting( player );
 		var button = thrown.HasDetonator ? "attack2" : "attack1";
 		if ( Input.Pressed( button ) ) _throwAsked = true;
 		else if ( !Input.Down( button ) ) _throwAsked = false;
@@ -96,7 +97,7 @@ public sealed partial class IWWeapon
 
 			case ThrowStage.Hold:
 				if ( Cook( player, thrown ) || now < thrown.HoldTime || held ) return;
-				_throwLast = Ammo1 <= 1;
+				_throwLast = UsesAmmo && Ammo1 <= 1;
 				Begin( ThrowStage.Throw );
 				if ( !(_throwLast && view?.Play( "fire_last" ) == true) ) view?.Play( "fire" );
 				PostWeaponEvent( WeaponEvents.Attack );
@@ -108,7 +109,8 @@ public sealed partial class IWWeapon
 					if ( Cook( player, thrown ) || now < thrown.Delay ) return;
 					_throwDone = true;
 					HandSound( "fire" );
-					HostThrow( player.EyeTransform.Position, ThrowVelocity( player, thrown ), _fuseLeft );
+					if ( IsInsertion ) SetDown( player );
+					else HostThrow( player.EyeTransform.Position, ThrowVelocity( player, thrown ), _fuseLeft );
 				}
 				if ( now >= thrown.Time ) Finish();
 				return;
@@ -136,6 +138,13 @@ public sealed partial class IWWeapon
 	void Finish()
 	{
 		_throw = ThrowStage.None;
+		if ( Streak is not null )
+		{
+			// the next smoke comes out as the first did
+			ViewModel?.GetComponent<IWWeaponView>()?.Play( "raise" );
+			_handsFree = MathF.Max( DeployTime, 0.1f );
+			return;
+		}
 		if ( !IsGrenade ) return;
 		if ( OffhandThrow ) { BackToWeapon(); return; }
 		_raised = 0;
@@ -176,11 +185,12 @@ public sealed partial class IWWeapon
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	void HostThrow( Vector3 position, Vector3 velocity, float fuse )
 	{
-		if ( Info is not { Data.Thrown: { } thrown } info || Holder is not { } holder || !TakePrimaryAmmo() ) return;
+		if ( IsInsertion || Info is not { Data.Thrown: { } thrown } info || Holder is not { } holder || !TakePrimaryAmmo() ) return;
 		// no further from the thrower than lag can account for, and no harder or longer than it is ever thrown
 		var body = holder.GameObject;
 		if ( position.Distance( body.WorldPosition ) > 256 ) position = AimRay.Position;
 		velocity = velocity.ClampLength( MathF.Abs( thrown.Speed ) + MathF.Abs( thrown.SpeedUp ) + MathF.Abs( thrown.SpeedForward ) + 2000 );
+		if ( Streak is not null && Refused( body ) ) return;
 		IWGrenade.Throw( Scene, GameIdent, info, body, position, velocity, Math.Clamp( fuse, 0, thrown.Fuse ) );
 	}
 
@@ -191,10 +201,10 @@ public sealed partial class IWWeapon
 		foreach ( var charge in IWGrenade.Charges( Scene, holder.GameObject, WeaponName ).ToList() ) charge.Detonate();
 	}
 
-	/// <summary>A claymore is set standing still.</summary>
+	/// <summary>Some things are set standing still.</summary>
 	void StandStill()
 	{
-		if ( IsProxy || _throw is not (ThrowStage.Hold or ThrowStage.Throw) || Info?.Data.Thrown is not { HoldsStill: true } ) return;
+		if ( !AtTablet && (IsProxy || _throw is not (ThrowStage.Hold or ThrowStage.Throw) || Info?.Data.Thrown is not { HoldsStill: true }) ) return;
 		if ( Holder is not PlayerController player || !player.Body.IsValid() || !player.IsOnGround ) return;
 		player.WishVelocity = Vector3.Zero;
 		player.Body.Velocity = player.GroundVelocity.WithZ( player.Body.Velocity.z );

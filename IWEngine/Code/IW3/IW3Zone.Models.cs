@@ -322,6 +322,8 @@ sealed partial class IW3Zone
 		// 2D materials, such as icons, hold their one image as a plain texture
 		data.ColorMap ??= plain;
 
+		data.IsWater = data.TechniqueSet?.Contains( "water" ) == true;
+
 		// render state of the unlit technique, or failing that the lit one or the first the material has
 		int stateCount = U8( material + 0x3C );
 		uint states = U32( material + 0x4C );

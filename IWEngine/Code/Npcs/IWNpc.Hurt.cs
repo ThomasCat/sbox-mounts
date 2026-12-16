@@ -62,9 +62,9 @@ public sealed partial class IWNpc
 		if ( Spot is { } spot && WorldPosition.Distance( spot.Position ) < 12 && HideAnim( "pain" ) is { } hidden ) anim = hidden;
 		else if ( ran )
 		{
-			anim = Any( "run_pain_fallonknee", "run_pain_fallonknee_02", "run_pain_fallonknee_03", "run_pain_stomach", "run_pain_stumble" );
+			anim = Any( "run_pain_fallonknee", "run_pain_fallonknee_02", "run_pain_fallonknee_03", "run_pain_stomach", "run_pain_stumble", "run_pain_shoulder", "run_pain_fall" );
 			var ahead = WorldPosition + WorldRotation.Forward * 240;
-			if ( Solid( WorldPosition + Vector3.Up * 36, ahead + Vector3.Up * 36 ).Radius( 12 ).Run().Hit ) anim = "exposed_pain_leg";
+			if ( Solid( WorldPosition + Vector3.Up * 36, ahead + Vector3.Up * 36 ).Radius( 12 ).Run().Hit ) anim = First( "exposed_pain_leg", "run_pain_leg" );
 		}
 		else if ( _crouched ) anim = part switch
 		{
@@ -83,14 +83,20 @@ public sealed partial class IWNpc
 			_ => "pistol_stand_pain_chest",
 		};
 		else if ( damage > MaxHealth * 0.4f && Game.Random.Float() < 0.6f ) { anim = "exposed_pain_2_crouch"; }
-		else anim = part switch
+		else
 		{
-			Part.LeftArm => "exposed_pain_left_arm",
-			Part.RightArm => "exposed_pain_right_arm",
-			Part.Legs => "exposed_pain_leg",
-			Part.Stomach => "exposed_pain_groin",
-			_ => MathF.Abs( from ) > 120 || Game.Random.Float() < 0.5f ? "exposed_pain_back" : "exposed_pain_dropgun",
-		};
+			anim = part switch
+			{
+				Part.Head => Any( "exposed_pain_face", "stand_exposed_extendedpain_neck" ),
+				Part.LeftArm => Any( "exposed_pain_left_arm", "stand_exposed_extendedpain_shoulderswing" ),
+				Part.RightArm => "exposed_pain_right_arm",
+				Part.Legs => Any( "exposed_pain_leg", "stand_exposed_extendedpain_hip", "stand_exposed_extendedpain_thigh" ),
+				Part.Stomach => Any( "exposed_pain_groin", "stand_exposed_extendedpain_hip" ),
+				_ => null,
+			};
+			anim ??= MathF.Abs( from ) > 120 ? First( "exposed_pain_back", "exposed_pain_2_crouch" )
+				: Any( "exposed_pain_back", "exposed_pain_dropgun" ) ?? Any( "stand_extendedpainB", "exposed_pain_right_arm", "exposed_pain_face" );
+		}
 		yield return Do( anim, 0.1f, "start_aim", Game.Random.Float( 0.9f, 1.1f ) );
 		if ( anim == "exposed_pain_2_crouch" ) _crouched = true;
 		// he is not knocked about by every bullet of a burst
@@ -221,7 +227,7 @@ public sealed partial class IWNpc
 		if ( !tr.Hit || !tr.GameObject.IsValid() ) return;
 		var damage = new DamageInfo { Damage = info.Data.Damage, Attacker = GameObject, Weapon = GameObject, Origin = from, Position = tr.EndPosition, Impulse = tr.Direction * 1000 };
 		damage.Tags.Add( "bullet" );
-		if ( tr.GameObject.Root.GetComponent<PlayerController>() is not null ) damage.Damage = (info.Data.PlayerDamage > 0 ? info.Data.PlayerDamage : info.Data.Damage) * PlayerShare;
+		if ( tr.GameObject.Root.GetComponent<PlayerController>() is not null ) damage.Damage = mount.PlayerDamage( name, 35 ) * PlayerShare;
 		tr.GameObject.GetComponentInParent<Component.IDamageable>()?.OnDamage( damage );
 	}
 
@@ -294,14 +300,14 @@ public sealed partial class IWNpc
 		{
 			// he is thrown the way away from it
 			bool right = WorldPosition.Distance( damage.Origin ) < 40;
-			if ( right && !ran ) return Nth( "death_explosion_stand_UP_v", 2 );
+			if ( right && !ran ) return Nth( "death_explosion_stand_UP_v", 2 ) ?? "death_explosion_up10";
 			string pose = ran ? "run" : "stand";
 			return off < 45 ? Nth( $"death_explosion_{pose}_B_v", ran ? 2 : 4 )
 				: off > 135 ? Nth( $"death_explosion_{pose}_F_v", 4 )
 				: from > 0 ? Nth( $"death_explosion_{pose}_R_v", 2 )
 				: Nth( $"death_explosion_{pose}_L_v", ran ? 2 : 3 );
 		}
-		if ( ran ) return off < 60 && Game.Random.Float() < 0.6f ? Any( "run_death_fallonback", "run_death_fallonback_02" ) : Any( "run_death_facedown", "run_death_roll" );
+		if ( ran ) return off < 60 && Game.Random.Float() < 0.6f ? Any( "run_death_fallonback", "run_death_fallonback_02", "run_death_flop" ) : Any( "run_death_facedown", "run_death_roll" );
 		if ( _crouched ) return Any( "exposed_crouch_death_fetal", "exposed_crouch_death_flip", "exposed_crouch_death_twist" );
 		if ( Pistol && part != Part.Head ) return Any( "pistol_death_1", "pistol_death_2", "pistol_death_3", "pistol_death_4" );
 
@@ -311,18 +317,19 @@ public sealed partial class IWNpc
 		if ( Automatic && off < 60 && Game.Random.Float() < 0.66f ) choices.Add( "exposed_death_firing_02" );
 		switch ( part )
 		{
-			case Part.Head: choices.Clear(); choices.AddRange( ["exposed_death_headshot", "exposed_death_headtwist"] ); if ( damage.Damage <= 70 ) choices.Add( "exposed_death_neckgrab" ); break;
-			case Part.Stomach or Part.Legs: choices.Add( "exposed_death_groin" ); break;
-			case Part.Chest: choices.Add( "exposed_death_nerve" ); break;
+			case Part.Head: choices.Clear(); choices.AddRange( ["exposed_death_headshot", "exposed_death_headtwist", "exposed_death_flop"] ); if ( damage.Damage <= 70 ) choices.Add( "exposed_death_neckgrab" ); break;
+			case Part.Stomach or Part.Legs: choices.AddRange( ["exposed_death_groin", "stand_death_leg"] ); break;
+			case Part.LeftArm: choices.AddRange( ["stand_death_shoulder_spin", "stand_death_shoulderback"] ); break;
+			case Part.Chest: choices.Add( "exposed_death_nerve" ); if ( off < 45 ) choices.Add( "stand_death_tumbleback" ); break;
 		}
 		if ( part != Part.Head )
 		{
 			if ( off < 45 ) choices.AddRange( ["exposed_death_firing", "exposed_death_falltoknees_02"] );
-			else if ( off > 135 ) choices.AddRange( ["exposed_death_falltoknees", "exposed_death_falltoknees_02"] );
+			else if ( off > 135 ) choices.AddRange( ["exposed_death_falltoknees", "exposed_death_falltoknees_02", "stand_death_tumbleforward", "stand_death_stumbleforward"] );
 			else if ( from > 0 ) choices.AddRange( ["exposed_death_twist", "exposed_death_falltoknees_02"] );
 			else choices.Add( "exposed_death_falltoknees_02" );
 		}
-		return Game.Random.FromList( choices );
+		return Any( [.. choices] ) ?? "exposed_death";
 	}
 
 	IEnumerator Die( string anim )

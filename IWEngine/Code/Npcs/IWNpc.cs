@@ -265,19 +265,37 @@ public sealed partial class IWNpc : BaseCombatNpc
 	int _voice;
 	string Voice => ContentMount?.GetCharacter( Body?.Character )?.Voice?.ToLowerInvariant();
 
-	void Cry( string what ) { if ( !IsDog ) Body.Say( $"generic_{what}_{Voice ?? (Data.Friendly ? "american" : "arab")}_{_voice}" ); }
+	/// <summary>The sounds of a SEAL are named otherwise than his voice.</summary>
+	string Nation => Voice switch { null => Data.Friendly ? "american" : ContentMount?.EnemyVoice, "seal" => "navyseal", var voice => voice };
+
+	void Cry( string what ) { if ( !IsDog ) Body.Say( $"generic_{what}_{Nation}_{_voice}" ); }
 
 	/// <summary>Calls something out to his side, in his own language.</summary>
-	void Call( string what, float pause = 4 )
+	void Call( string what, float pause = 4 ) => Call( pause, what );
+
+	/// <summary>Calls out one of several things, whichever his side has words for.</summary>
+	void Call( float pause, params string[] whats )
 	{
 		if ( IsDog || ContentMount is not { } mount || !Battle.MaySpeak( Faction, pause ) ) return;
-		var country = Voice switch { "american" => "us", "british" => "uk", "russian" => "ru", "arab" => "ab", _ => Data.Friendly ? "us" : "ab" };
-		for ( int i = 0; i < 4; i++ )
+		var country = Nation switch
 		{
-			var alias = $"{country}_{(_voice + i) % 4}_{what}";
-			if ( mount.PickSound( alias ) is null ) continue;
-			Body.Say( alias );
-			return;
-		}
+			"american" => "us",
+			"british" => "uk",
+			"navyseal" => "ns",
+			"taskforce" => "tf",
+			"secretservice" => "ss",
+			"arab" => "ab",
+			"portuguese" => "pg",
+			"shadowcompany" => "sc",
+			_ => "ru",
+		};
+		foreach ( var what in whats.OrderBy( _ => Game.Random.Float() ) )
+			for ( int i = 0; i < 4; i++ )
+			{
+				var alias = $"{country}_{(_voice + i) % 4}_{what}";
+				if ( mount.PickSound( alias ) is null ) continue;
+				Body.Say( alias );
+				return;
+			}
 	}
 }

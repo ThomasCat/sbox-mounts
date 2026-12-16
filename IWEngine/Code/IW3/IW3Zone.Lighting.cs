@@ -74,4 +74,17 @@ sealed partial class IW3Zone
 	public override string LightDefImage( uint definition ) => NameOf( XAssetType.Image, U32( definition + 4 ) );
 
 	public override string SkyImage( uint world ) => NameOf( XAssetType.Image, U32( world + 0x28 ) );
+
+	/// <summary>
+	/// The vision file a level is seen through is the one of its name, but for two. The gunship's level has the thermal
+	/// picture of the gunship's camera, which is no way to see it on foot, so it has the game's plain one. The sniper's
+	/// escape has a strong glow that the game's scripts take away once the player leaves the hotel room it starts in, so
+	/// it has the one they change to for the rest of the level.
+	/// </summary>
+	public override (string Vision, FogData Fog) ReadLook( Func<string, bool> hasVision ) => (Name.ToLowerInvariant() switch
+	{
+		"ac130" => "default",
+		"sniperescape" => "sniperescape_outside",
+		_ => Name,
+	}, ReadFog());
 }

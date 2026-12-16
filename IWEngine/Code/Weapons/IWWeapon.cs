@@ -35,13 +35,16 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 			WeaponClass.Smg => (2, WeaponHolds.Smg),
 			WeaponClass.Spread => (3, WeaponHolds.Shotgun),
 			WeaponClass.MachineGun => (4, WeaponHolds.Rifle),
-			WeaponClass.Grenade => (5, w.Inventory == WeaponInventory.Offhand ? WeaponHolds.Throwable : WeaponHolds.Item),
 			WeaponClass.RocketLauncher => (5, WeaponHolds.Shoulder),
+			WeaponClass.Grenade when w.Launched is not null => (5, WeaponHolds.Shotgun),
+			WeaponClass.Grenade => (5, w.IsGrenade ? WeaponHolds.Throwable : WeaponHolds.Item),
 			_ => (3, WeaponHolds.Rifle),
 		};
 
+		if ( Streak is not null ) { SetupStreak( w ); return; }
+
 		UsesAmmo = UsesClips = true;
-		StartingAmmo = Math.Max( 0, w.StartAmmo );
+		StartingAmmo = Reserve( w );
 		Fit( info );
 	}
 
@@ -49,7 +52,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	{
 		var (w, mount) = (info.Data, ContentMount);
 		ClipMaxSize = w.ClipSize;
-		PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( mount.ResourcePath( IWGameMount.AmmoPath( w.AmmoName ), "" ) );
+		PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( mount.ResourcePath( IWGameMount.AmmoPath( mount.AmmoName( w ) ), "" ) );
 
 		if ( w.Thrown is not null ) { SetupThrown( w ); return; }
 
@@ -89,7 +92,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		FitMode();
 		foreach ( var fired in (ThrowData[])[MainInfo.Data.Thrown, MainInfo.Data.Launched, AltInfo?.Data.Launched] )
 			if ( fired is not null ) mount.ReadyThrown( fired );
-		PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( mount.ResourcePath( IWGameMount.AmmoPath( info.Data.AmmoName ), "" ) );
+		if ( Streak is null ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( mount.ResourcePath( IWGameMount.AmmoPath( mount.AmmoName( info.Data ) ), "" ) );
 		if ( DisplayIcon is not { IsError: false } ) DisplayIcon = mount.WeaponIcon( info.Data );
 	}
 
@@ -97,6 +100,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	{
 		base.OnUpdate();
 		AddReloadAmmo();
+		SendRide();
 		if ( GetComponent<ModelRenderer>( true ) is { } loose ) loose.Enabled = !IsHeld;
 		ShowThrown();
 		UpdateAim();
@@ -216,7 +220,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	public override void PrimaryAttack()
 	{
 		if ( Info is not { } info ) { base.PrimaryAttack(); return; }
-		if ( info.Data.Launched is not null ) { Launch( info ); return; }
+		if ( Launches ) { Launch( info ); return; }
 		if ( IsHeld && !TakePrimaryAmmo() ) { _burstLeft = 0; return; }
 		CountBurst();
 
@@ -243,7 +247,10 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	}
 
 	/// <summary>Whether the gun has a silencer, and is heard by hardly anyone.</summary>
-	bool Quiet => !AltMode && WeaponName?.Contains( "silencer" ) == true || WeaponName?.Contains( "_sd" ) == true;
+	bool Quiet => !AltMode && (WeaponName?.Contains( "silencer" ) == true || WeaponName?.Contains( "_sd" ) == true);
+
+	/// <summary>Whether it is held by someone who is seen and heard from outside, as a computer's soldier is even on the host's own machine.</summary>
+	bool Outside => IsProxy || IsHeld && Holder is not PlayerController;
 
 	/// <summary>Where the gun's barrel ends and the way it points, as it is held by someone seen from outside.</summary>
 	internal bool TryGetMuzzle( out Transform muzzle )
@@ -266,9 +273,9 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 
 	/// <summary>
 	/// A shot by one of the game's soldiers, who does not fire along where he looks but at a spot picked for him to hit or
-	/// to miss by. His bullets do players the damage the weapon has for that. False when the magazine is empty.
+	/// to miss by. His bullets do players the damage given. False when the magazine is empty.
 	/// </summary>
-	internal bool FireFrom( Ray ray, float playerShare )
+	internal bool FireFrom( Ray ray, float playerDamage )
 	{
 		if ( Info is not { } info || Clip1 <= 0 ) return false;
 		Clip1--;
@@ -282,9 +289,8 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 				var line = volley.Length > 1 ? ray with { Forward = Stray( ray.Forward, config.SpreadBase.x / 2 ) } : ray;
 				var look = BulletTrace( line, config.Range, config.Radius ).Run();
 				bool player = look.GameObject?.Root.GetComponent<PlayerController>() is not null;
-				float damage = player ? (info.Data.PlayerDamage > 0 ? info.Data.PlayerDamage : info.Data.Damage) * playerShare : BulletDamage( info.Data, look );
 				_bulletRay = line;
-				var tr = ShootBullets( 1, Vector2.Zero, config.Range, config.Radius, damage, config.Force )[0];
+				var tr = ShootBullets( 1, Vector2.Zero, config.Range, config.Radius, player ? playerDamage : BulletDamage( info.Data, look ), config.Force )[0];
 				volley[i] = new ShotEffect( tr.EndPosition, tr.Hit, tr.Normal, tr.GameObject, tr.Surface, NoEvents: i > 0 );
 			}
 		}
@@ -420,8 +426,9 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	/// </summary>
 	void DrawCrosshair( WeaponData data )
 	{
+		if ( AtTablet ) return;
 		if ( data.Thrown is not null ) { DrawThrowMark( data ); return; }
-		if ( data.Launched is not null && Aim < 1 && !CrosshairAway ) DrawMiddleMark( data );
+		if ( Launches && Aim < 1 && !CrosshairAway ) DrawMiddleMark( data );
 		if ( !Scene.Camera.IsValid() || Aim >= 1 || data.ReticleSideSize <= 0 || CrosshairAway ) return;
 		// launchers have a size for side marks and none to draw
 		if ( string.IsNullOrEmpty( data.ReticleSide ) ) return;
@@ -567,8 +574,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	protected override void OnShootEffects( ShotEffect shot )
 	{
 		base.OnShootEffects( shot );
-		// a computer's soldier is seen and heard from outside on every machine, the host's own as well
-		bool outside = IsProxy || IsHeld && Holder is not PlayerController;
+		bool outside = Outside;
 		if ( !shot.NoEvents ) PlayRole( outside ? "fire_world" : "fire" );
 		if ( !shot.NoEvents && outside ) WorldFireEffects();
 		if ( Networking.IsHost && !Launches ) Scene.GetSystem<IWBattle>()?.HearBullet( Holder?.GameObject, WorldPosition, shot.HitPosition, !shot.NoEvents, Quiet );
@@ -603,7 +609,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 
 	internal void PlayAlias( string alias )
 	{
-		if ( Application.IsDedicatedServer || ContentMount?.PickSound( alias ) is not { } file ) return;
+		if ( Application.IsDedicatedServer || ContentMount is not { } mount || mount.PickSound( alias, mount.SoundZone( WeaponName ) ) is not { } file ) return;
 		var handle = Sound.PlayFile( file );
 		if ( handle is null ) return;
 		handle.Position = WorldPosition;
@@ -611,7 +617,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		handle.FollowParent = true;
 
 		// the holder hears their own weapon in their head
-		if ( IsHeld && !IsProxy ) handle.SpacialBlend = 0;
+		if ( IsHeld && !Outside ) handle.SpacialBlend = 0;
 	}
 
 	protected override void CreateViewModel()
@@ -656,7 +662,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	{
 		DestroyWorldModel();
 		if ( !HolderRenderer.IsValid() || ContentMount is not { } mount || Info is not { } info ) return;
-		var model = Model.Load( mount.ResourcePath( mount.ModelPath( info.Data.WorldModel ), ".vmdl" ) );
+		var model = Model.Load( mount.ResourcePath( mount.ModelPath( mount.HeldModel( info.Data ) ), ".vmdl" ) );
 		if ( !model.IsValid() || model.IsError ) return;
 
 		var go = new GameObject( HolderRenderer.GetBoneObject( HoldBone ) ?? GameObject, true, DisplayName );
@@ -669,6 +675,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	protected override void OnDestroy()
 	{
 		DestroyWorldModel();
+		if ( IsActive || _outline.IsValid() ) StopStreak();
 		base.OnDestroy();
 	}
 }

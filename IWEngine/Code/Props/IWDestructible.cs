@@ -3,13 +3,13 @@ using IWEngine.Formats;
 namespace IWEngine;
 
 /// <summary>
-/// One of the game's destructible vehicles, worked as its script works them. The vehicle is a list of parts, the first
-/// being the vehicle itself, and each part goes through states: when the health of a part's state is gone the part moves
+/// One of the game's destructibles, a vehicle or a piece of street furniture, worked as its script works them. It is a
+/// list of parts, the first being the object itself, and each part goes through states: when the health of a part's state is gone the part moves
 /// to its next state, and what the state it left names happens (smoke from the bonnet, a window shattering, the
 /// explosion). A shot damages the part whose bone it lands on, and a blast every part by how near it is.
 /// <para>
-/// The multiplayer game's vehicles are one model whose parts are bones, hidden and shown as they change. The campaign's
-/// are a body with each part a model of its own fixed to one of the body's bones.
+/// They are one model whose parts are bones, hidden and shown as they change, but for those of Call of Duty 4's campaign,
+/// which are a body with each part a model of its own fixed to one of the body's bones.
 /// </para>
 /// <para>
 /// The host works all of this. Everyone else is given how the vehicle looks now, and is told as a part leaves a state, to
@@ -35,6 +35,10 @@ public sealed class IWDestructible : Component, Component.IDamageable
 
 	/// <summary>The most pieces thrown off destructibles that lie about at once, as in the game.</summary>
 	const int PieceLimit = 25;
+	/// <summary>How much more a blast does them than it would a person, where one does not say itself.</summary>
+	const float BlastScale = 13, FirstBlastScale = 2.75f;
+	/// <summary>Whether its parts are models of their own fixed to a body.</summary>
+	bool Attaches => _type.First && !Multiplayer;
 	/// <summary>The pieces lying about in each scene, which go with the scene.</summary>
 	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Scene, List<GameObject>> Pieces = new();
 
@@ -47,9 +51,8 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		public GameObject Attached;
 		/// <summary>Thrown off the vehicle.</summary>
 		public bool Gone;
-		public string LoopFx, LoopFxTag;
-		public float LoopFxRate;
-		public TimeUntil NextLoopFx;
+		public List<(string Name, string Tag, float Rate)> LoopFx = [];
+		public List<TimeUntil> NextLoopFx = [];
 		public float DrainAmount, DrainInterval;
 		public TimeUntil NextDrain;
 		public bool Draining;
@@ -89,11 +92,14 @@ public sealed class IWDestructible : Component, Component.IDamageable
 	int _explodePart;
 	DestructibleState _explosion;
 	Vector3 _explosionOrigin;
-	// damage a part hands on to the whole vehicle arrives the frame after
-	(float Damage, Vector3 Point, GameObject Attacker, string Cause)? _passedOn;
+	// damage a part hands on to the whole object, or the object to a part, arrives the frame after
+	readonly List<(float Damage, string Tag, Vector3 Point, GameObject Attacker, string Cause)> _passedOn = [];
 
 	public float Health => _parts.Count > 0 ? MathF.Max( _parts[0].Health ?? 0, 0 ) : 0;
 	public float MaxHealth => _type?.Parts[0][0].Health ?? 0;
+
+	/// <summary>Whether it has been hit hard enough to have changed.</summary>
+	internal bool Damaged => _parts.Count > 0 && _parts[0].State > 0;
 
 	protected override void OnStart()
 	{
@@ -111,7 +117,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		{
 			var part = _parts[i];
 			var first = part.States[0];
-			if ( Multiplayer )
+			if ( !Attaches )
 			{
 				// the later states of a part are bones of their own, hidden until the part reaches them
 				foreach ( var state in part.States.Skip( 1 ) )
@@ -162,7 +168,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 			if ( gone ) state = -1 - state;
 			if ( state == part.State && gone == part.Gone ) continue;
 			(part.State, part.Gone) = (state, gone);
-			if ( !Multiplayer && i > 0 )
+			if ( Attaches && i > 0 )
 			{
 				Attach( part, part.States[Math.Clamp( state, 0, part.States.Count - 1 )] );
 				rebuild = true;
@@ -177,11 +183,10 @@ public sealed class IWDestructible : Component, Component.IDamageable
 	void BeginLoops( Part part, DestructibleState left, string cause )
 	{
 		StopLoopSounds( part );
-		if ( left.Fx is not null ) part.LoopFx = null;
-		if ( left.LoopFx is not null )
+		if ( left.LoopFx.Count > 0 || _type.First && left.Fx.Count > 0 )
 		{
-			(part.LoopFx, part.LoopFxTag, part.LoopFxRate) = (left.LoopFx, left.LoopFxTag, MathF.Max( left.LoopFxRate, 0.05f ));
-			part.NextLoopFx = 0;
+			part.LoopFx = left.LoopFx;
+			part.NextLoopFx = left.LoopFx.Select( _ => (TimeUntil)0 ).ToList();
 		}
 		foreach ( var (alias, why) in left.LoopSounds )
 			if ( why is null || why == cause ) part.LoopSounds.Add( (alias, left.Tag, _mount.PlaySound( alias, BoneWorld( left.Tag ).Position )) );
@@ -194,10 +199,11 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		if ( _type is null || index < 0 || index >= _parts.Count || state < 0 || state >= _parts[index].States.Count ) return;
 		var part = _parts[index];
 		var left = part.States[state];
-		if ( left.Fx is not null )
+		foreach ( var (name, tag, useTagAngles, why) in left.Fx )
 		{
-			var at = BoneWorld( left.FxTag );
-			IWFx.Play( Scene, _mount, left.Fx, left.FxUseTagAngles ? at : new Transform( at.Position, Rotation.LookAt( Vector3.Up ) ) );
+			if ( why is not null && why != cause ) continue;
+			var at = BoneWorld( tag );
+			IWFx.Play( Scene, _mount, name, useTagAngles ? at : new Transform( at.Position, Rotation.LookAt( Vector3.Up ) ) );
 		}
 		if ( !silent )
 		{
@@ -288,7 +294,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 			AddZone( hit.Bone, hit.Triangles, hit.Surface, null );
 
 		// the campaign's parts bring their own triangles, moved to where the part sits
-		if ( !Multiplayer )
+		if ( Attaches )
 		{
 			foreach ( var part in _parts.Skip( 1 ) )
 			{
@@ -306,7 +312,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		if ( triangles.Count < 3 ) return;
 		var zone = new Zone { Tag = tag, Triangles = triangles, Bounds = BBox.FromPoints( triangles ).Grow( 1 ), Owner = owner };
 
-		var builder = Model.Builder.WithName( $"cod4destructible/{TypeName}/{_model}/{tag}/{_zones.Count}" ).WithSurface( surface );
+		var builder = Model.Builder.WithName( $"{_mount.Ident}destructible/{TypeName}/{_model}/{tag}/{_zones.Count}" ).WithSurface( surface );
 		if ( Movable ) builder.AddCollisionHull( ModelBuild.HullPoints( triangles ) );
 		else builder.AddCollisionMesh( triangles, Enumerable.Range( 0, triangles.Count ).ToList() );
 		var model = builder.Create();
@@ -396,15 +402,16 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		var cause = Cause( damage );
 		if ( cause == "splash" )
 		{
-			// a blast counts for more against a vehicle than it does against a person
-			Splash( MathF.Floor( damage.Damage * 2.75f ), damage.Origin, damage.Attacker );
+			// a blast counts for more against an object than it does against a person, by the object's own measure
+			float scale = _type.Parts[0][0].SplashScale ?? (_type.First ? FirstBlastScale : BlastScale);
+			Splash( MathF.Floor( damage.Damage * scale ), damage.Origin, damage.Attacker );
 			return;
 		}
 
 		// the shot carries on along its line into the vehicle; the bone it meets first is the part that is hit
 		var along = (damage.Position - damage.Origin).Normal;
 		var tag = ZoneAlong( damage.Position - along * 8, damage.Position + along * 64 );
-		if ( tag is not null && tag.Equals( "tag_body", StringComparison.OrdinalIgnoreCase ) ) tag = null;
+		if ( tag is not null && ((string[])["tag_body", "body_animate_jnt", _type.BaseTag]).Contains( tag, StringComparer.OrdinalIgnoreCase ) ) tag = null;
 		Hit( MathF.Floor( damage.Damage ), tag, tag is null, damage.Position, damage.Attacker, cause );
 	}
 
@@ -415,9 +422,15 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		var hits = new List<(string Tag, bool Whole, float Distance)>();
 		for ( int i = 0; i < _parts.Count; i++ )
 		{
+			if ( !_type.First )
+			{
+				if ( i == 0 ) hits.Add( (null, true, point.Distance( WorldTransform.PointToWorld( _shape.Zones.Count > 0 ? _shape.Zones[0].Bounds.Center : 0 ) )) );
+				else if ( !_parts[i].Gone && _parts[i].Now?.Tag is { } tag ) hits.Add( (tag, false, point.Distance( BoneWorld( tag ).Position )) );
+				continue;
+			}
 			foreach ( var state in _parts[i].States )
 			{
-				// the script goes through every state that has a model, so the vehicle itself is hit once for each of its
+				// the first game's script goes through every state that has a model, so the vehicle itself is hit once for each of its
 				// states that looks as it does now, and a part once for the state it is in
 				if ( i == 0 ) { if ( (state.Model ?? ModelName) == _model ) hits.Add( (null, true, point.Distance( WorldPosition )) ); }
 				else if ( state.Model is not null ) hits.Add( (state.Tag, false, point.Distance( BoneWorld( state.Tag ).Position )) );
@@ -426,11 +439,11 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		if ( hits.Count == 0 ) return;
 
 		float nearest = hits.Min( h => h.Distance );
-		foreach ( var (tag, whole, distance) in hits )
+		foreach ( var (hit, whole, distance) in hits )
 		{
 			float amount = damage - (distance * 1.4f - nearest);
 			if ( amount <= 0 || _exploded ) continue;
-			Hit( amount, tag, whole, point, attacker, "splash" );
+			Hit( amount, hit, whole, point, attacker, "splash" );
 		}
 	}
 
@@ -438,7 +451,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 	{
 		if ( whole ) return 0;
 		for ( int i = 1; i < _parts.Count; i++ )
-			if ( !_parts[i].Gone && _parts[i].Now is { Model: not null, Tag: not null } state && state.Tag.Equals( tag, StringComparison.OrdinalIgnoreCase ) ) return i;
+			if ( !_parts[i].Gone && _parts[i].Now is { Tag: not null } state && (state.Model is not null || !_type.First) && state.Tag.Equals( tag, StringComparison.OrdinalIgnoreCase ) ) return i;
 		return -1;
 	}
 
@@ -457,9 +470,14 @@ public sealed class IWDestructible : Component, Component.IDamageable
 			var state = part.Now;
 			if ( state is null ) break;
 
-			// a hit on a part can count against the whole vehicle too
-			if ( part.States[0].AlsoDamageParent is { } share && cause != "splash" && _passedOn is null && !_exploded )
-				_passedOn = (MathF.Floor( damage * share ), point, attacker, cause);
+			// a hit on a part can count against the whole object too, and one on the object against its parts
+			if ( guard == 0 && cause != "splash" && !_exploded )
+			{
+				if ( part.States[0].AlsoDamageParent is { } share ) _passedOn.Add( (MathF.Floor( damage * share ), null, point, attacker, cause) );
+				if ( index == 0 )
+					foreach ( var other in _parts )
+						if ( other.States[0] is { ReceiveFromParent: { } taken, Tag: { } to } ) _passedOn.Add( (MathF.Floor( damage * taken ), to, point, attacker, cause) );
+			}
 
 			if ( state.Health is null || part.Health is null ) break;
 			if ( renew ) part.Health = state.Health;
@@ -474,7 +492,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 			part.State++;
 			_changed = true;
 			Leave( index, state, point, attacker, cause );
-			if ( state.Physics ) return;
+			if ( part.Gone ) return;
 			renew = true;
 		}
 	}
@@ -487,10 +505,10 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		if ( part.Now is { } next )
 		{
 			if ( index == 0 ) { if ( next.Model is not null && next.Model != _model ) { SetModel( next.Model ); BuildZones(); } }
-			else if ( Multiplayer )
+			else if ( !Attaches )
 			{
 				Hide( left.Tag );
-				if ( next.Model is not null && next.Tag is not null ) Show( next.Tag );
+				if ( next.Tag is not null && (next.Model is not null || !_type.First) ) Show( next.Tag );
 			}
 			else
 			{
@@ -515,11 +533,20 @@ public sealed class IWDestructible : Component, Component.IDamageable
 			(_explodePart, _explosion, _explodeStep, _explodeNext) = (index, left, 1, 0.05f);
 		}
 
-		if ( left.Physics )
+		foreach ( var (tag, velocity) in left.Physics )
 		{
-			// the part comes off, knocked away from whoever hit it
-			var away = attacker.IsValid() ? (point - attacker.WorldPosition).Normal * 200 : Vector3.Zero;
-			Launch( index, left, point, away );
+			int thrown = tag is null ? index : _type.Parts.FindIndex( s => tag.Equals( s[0].Tag, StringComparison.OrdinalIgnoreCase ) );
+			if ( thrown < (_type.First ? 0 : 1) || _parts[thrown].Gone ) continue;
+			var state = tag is null ? left : _parts[thrown].States[0];
+			if ( velocity is not null )
+			{
+				// along the bone's own axes, the second of which the game counts to the right
+				var at = BoneWorld( state.Tag );
+				float Along( int axis ) => (velocity[axis] + Game.Random.Float( -5, 5 )) * Game.Random.Float( 80, 110 );
+				Launch( thrown, state, at.Position, at.Rotation * new Vector3( Along( 0 ), -Along( 1 ), Along( 2 ) ) );
+			}
+			// knocked away from whoever hit it
+			else Launch( thrown, state, point, attacker.IsValid() ? (point - attacker.WorldPosition).Normal * 200 : Vector3.Zero );
 		}
 	}
 
@@ -534,7 +561,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 	{
 		var part = _parts[index];
 		var at = BoneWorld( state.Tag );
-		if ( Multiplayer ) Hide( state.Tag );
+		if ( !Attaches ) Hide( state.Tag );
 		else
 		{
 			part.Attached?.Destroy();
@@ -542,7 +569,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		}
 		part.Gone = true;
 		_changed = true;
-		if ( !Multiplayer ) BuildZones();
+		if ( Attaches ) BuildZones();
 		if ( _mount.LoadModel( state.Model ) is not { } model ) return;
 
 		var pieces = Pieces.GetOrCreateValue( Scene );
@@ -585,10 +612,12 @@ public sealed class IWDestructible : Component, Component.IDamageable
 
 		foreach ( var part in _parts )
 		{
-			if ( part.LoopFx is not null && part.NextLoopFx )
+			for ( int f = 0; f < part.LoopFx.Count; f++ )
 			{
-				part.NextLoopFx = part.LoopFxRate;
-				IWFx.Play( Scene, _mount, part.LoopFx, BoneWorld( part.LoopFxTag ) );
+				if ( !part.NextLoopFx[f] ) continue;
+				var (name, tag, rate) = part.LoopFx[f];
+				part.NextLoopFx[f] = MathF.Max( rate, 0.05f );
+				IWFx.Play( Scene, _mount, name, BoneWorld( tag ) );
 			}
 
 			// a looping sound is played again each time it runs out
@@ -604,11 +633,10 @@ public sealed class IWDestructible : Component, Component.IDamageable
 	/// <summary>The host's part of it: damage handed on, fires eating at parts, and the explosion.</summary>
 	void Work()
 	{
-		if ( _passedOn is { } passed )
-		{
-			_passedOn = null;
-			if ( !_exploded ) Hit( passed.Damage, null, true, passed.Point, passed.Attacker, passed.Cause );
-		}
+		var passed = _passedOn.ToArray();
+		_passedOn.Clear();
+		foreach ( var (damage, tag, point, attacker, cause) in passed )
+			if ( !_exploded ) Hit( damage, tag, tag is null, point, attacker, cause );
 
 		for ( int i = 0; i < _parts.Count; i++ )
 		{
@@ -652,7 +680,7 @@ public sealed class IWDestructible : Component, Component.IDamageable
 		}
 
 		_explodeStep = 0;
-		var damage = new DamageInfo { Damage = _explosion.MaxDamage, Attacker = _attacker, Weapon = GameObject, Origin = _explosionOrigin + Vector3.Up * 80 };
+		var damage = new DamageInfo { Damage = _explosion.MaxDamage, Attacker = _attacker, Weapon = GameObject, Origin = _explosionOrigin + Vector3.Up * _explosion.OriginOffset };
 		damage.Tags.Add( "explosion" );
 		RadiusDamage.ApplyDamage( new Sphere( damage.Origin, _explosion.Range ), damage, 1, GameObject );
 	}

@@ -42,10 +42,17 @@ sealed class AmmoPickupLoader( string title, string ammo, string model, int amou
 {
 	PrefabFile _prefab;
 
-	protected override object Load()
+	protected override object Load() => _prefab = Build( Host, Path, title, model, root =>
 	{
-		var modelPath = Host.ResourcePath( Host.ModelPath( model ), ".vmdl" );
-		var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title ).WithMetadata( "PreviewModel", modelPath );
+		var pickup = root.AddComponent<IWAmmoPickup>();
+		(pickup.GameIdent, pickup.AmmoName, pickup.Amount) = (Host.Ident, ammo, amount);
+	} );
+
+	/// <summary>Puts together the prefab of something small that is taken by walking into it.</summary>
+	internal static PrefabFile Build( IWGameMount host, string path, string title, string model, Action<GameObject> fill )
+	{
+		var modelPath = host.ResourcePath( host.ModelPath( model ), ".vmdl" );
+		var builder = new PrefabBuilder().WithName( path ).WithMetadata( "Title", title ).WithMetadata( "PreviewModel", modelPath );
 		using ( builder.Scope() )
 		{
 			Game.ActiveScene.Enabled = false;
@@ -55,8 +62,7 @@ sealed class AmmoPickupLoader( string title, string ammo, string model, int amou
 
 			var renderer = root.AddComponent<SkinnedModelRenderer>();
 			renderer.Model = Model.Load( modelPath );
-			var pickup = root.AddComponent<IWAmmoPickup>();
-			(pickup.GameIdent, pickup.AmmoName, pickup.Amount) = (Host.Ident, ammo, amount);
+			fill( root );
 
 			var bounds = renderer.Model.Bounds;
 			var hull = root.AddComponent<BoxCollider>();
@@ -69,7 +75,7 @@ sealed class AmmoPickupLoader( string title, string ammo, string model, int amou
 			reach.Radius = 16;
 			root.AddComponent<Rigidbody>();
 		}
-		return _prefab = builder.Create();
+		return builder.Create();
 	}
 
 	protected override void Shutdown()

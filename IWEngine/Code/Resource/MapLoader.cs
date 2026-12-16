@@ -8,10 +8,12 @@ namespace IWEngine;
 /// A level: the world's surfaces as one model, its collision, its static models, the sun and sky, and spawn points and
 /// script models from its entities.
 /// </summary>
-sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGameMount>
+sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGameMount>
 {
 	// the saved scene refers to the models built here by name: they have to outlive the building of it
 	readonly List<Model> _models = [];
+	/// <summary>The scenery that stands for something broken, or is a television, and the destructible each is here instead.</summary>
+	readonly Dictionary<StaticModelData, string> _mended = [];
 
 	Model Keep( Model model )
 	{
@@ -20,8 +22,8 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 	}
 
 	/// <summary>
-	/// The campaign levels whose picture is not under the level's own name. These are tried first: "jeepride" by itself is
-	/// that level's overhead map.
+	/// The campaign and special ops levels whose picture in the mission list is not under the level's own name. These are
+	/// tried first: "jeepride" by itself is that level's overhead map.
 	/// </summary>
 	static readonly Dictionary<string, string> LevelPictures = new( StringComparer.OrdinalIgnoreCase )
 	{
@@ -30,22 +32,30 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		["launchfacility_b"] = "launch_facility_b",
 		["scoutsniper"] = "scout_sniper",
 		["sniperescape"] = "sniper_escape",
+		["ending"] = "mw2_af_chase",
+		["iw4_credits"] = "mw2_museum",
+		["co_hunted"] = "so_ac130_co_hunted",
+		["so_bridge"] = "so_crossing_so_bridge",
+		["so_ghillies"] = "so_hidden_so_ghillies",
 	};
 
-	/// <summary>The picture the game shows while the level loads, or failing that its overhead map.</summary>
+	/// <summary>
+	/// The picture the game shows while a multiplayer level loads. The campaign loads behind a film, so its levels have the
+	/// picture the list of missions shows for them. Failing both, the level's overhead map.
+	/// </summary>
 	protected override Texture GetThumbnail()
 	{
 		var map = PathUtil.StripExtension( worldName );
 		map = map[(map.LastIndexOf( '/' ) + 1)..];
-		// multiplayer levels have a loading picture; the campaign loads behind a film, but each of its levels has a picture
-		// for the mission list, most under the level's own name
 		return (LevelPictures.TryGetValue( map, out var picture ) ? Host.LoadImage( picture ) : null)
-			?? Host.LoadImage( "loadscreen_" + map ) ?? Host.LoadImage( map ) ?? Host.LoadImage( "compass_map_" + map );
+			?? Host.LoadImage( "loadscreen_" + map ) ?? Host.LoadImage( "mw2_" + map ) ?? Host.LoadImage( map ) ?? Host.LoadImage( "compass_map_" + map );
 	}
 
 	protected override void BuildScene()
 	{
 		_models.Clear();
+		_mended.Clear();
+		_triggers = [];
 		// assets are read from the level's own zone where it has them; this stays set for resources loaded afterwards
 		Host.PreferredZone = zoneName;
 
@@ -62,7 +72,11 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 			foreach ( var (type, at) in zone.Loaded )
 			{
 				if ( type is XAssetType.ClipMap or XAssetType.ClipMapPvs ) clip ??= zone.ReadClipMap( at );
-				else if ( type == XAssetType.MapEnts && entities.Count == 0 ) entities = ParseEntities( zone.ReadMapEnts( at ) );
+				else if ( type == XAssetType.MapEnts && entities.Count == 0 )
+				{
+					entities = ParseEntities( zone.ReadMapEnts( at ) );
+					_triggers = zone.ReadTriggerBoxes( at );
+				}
 			}
 		} );
 		var world = zone.ReadWorld( address );
@@ -72,9 +86,10 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 
 		// what only a game mode uses (bomb sites, flags, headquarters, the old school pickups) the game keeps hidden until
 		// that mode starts; there are no modes here, so it is left out. So are the pieces of an exploder (a bomb site's wrecked
-		// crates), which the game hides until the exploder is set off, and whatever a left-out entity points at.
+		// crates), which the game hides until the exploder is set off, what the level deletes as it starts, and whatever a
+		// left-out entity points at.
 		var gone = entities.Where( e => !string.IsNullOrEmpty( e.GetValueOrDefault( "script_gameobjectname" ) )
-			|| e.GetValueOrDefault( "targetname" ) is "oldschool_pickup" or "exploder" or "exploderchunk" ).ToHashSet();
+			|| e.GetValueOrDefault( "targetname" ) is "oldschool_pickup" or "delete_on_load" or "exploder" or "exploderchunk" ).ToHashSet();
 		var targets = new Queue<string>( gone.Select( e => e.GetValueOrDefault( "target" ) ).Where( t => !string.IsNullOrEmpty( t ) ) );
 		var seen = new HashSet<string>();
 		while ( targets.TryDequeue( out var target ) )
@@ -85,6 +100,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 					targets.Enqueue( next );
 		}
 		entities.RemoveAll( gone.Contains );
+		Mend( world, entities );
 		var worldspawn = entities.FirstOrDefault( e => e.GetValueOrDefault( "classname" ) == "worldspawn" ) ?? [];
 
 		// Brushes that entities own are stored about their entity's origin, and belong in the level only where the entity is
@@ -125,12 +141,13 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		BuildWorld( zone, world, address );
 
 		new GameObject( true, "collision rules" ).AddComponent<IWMapCollision>();
-		BuildCollision( clip, world, brushModels );
+		BuildCollision( clip, world, brushModels, BuildGlass( zone ) );
 		BuildStaticModels( world );
 		BuildLighting( zone, world, worldspawn );
 		BuildLights( zone );
 		BuildProbes( zone, address );
-		BuildFog( zone, BuildLook() );
+		var (vision, fog) = zone.ReadLook( name => Host.Has( XAssetType.RawFile, $"vision/{name}.vision" ) );
+		BuildFog( fog, BuildLook( vision ) );
 		// the level's own effects, where its createfx script puts them, played once the level runs
 		var effects = new GameObject( true, "level effects" ).AddComponent<IWLevelEffects>();
 		(effects.GameIdent, effects.Map) = (Host.Ident, zone.Name);
@@ -150,6 +167,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		nav.ExcludedBodies.Add( IWMapCollision.ModelTag );
 		nav.AgentStepSize = 18;
 		nav.IsEnabled = true;
+		BuildLater( zone, entities, worldspawn );
 		BuildEntities( entities );
 		BuildLooseObjects( zone );
 	}
@@ -182,17 +200,18 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 			{
 				float sr = (rgba[p] + rgba[p + half]) / 255f, sg = (rgba[p + 1] + rgba[p + 1 + half]) / 255f, sb = (rgba[p + 2] + rgba[p + 2 + half]) / 255f;
 				if ( sr + sg + sb == 0 ) continue;
-				r += Linear( sr ); g += Linear( sg ); b += Linear( sb );
+				if ( Host.LightsTruly ) { r += sr * sr; g += sg * sg; b += sb * sb; }
+				else { r += Linear( sr ); g += Linear( sg ); b += Linear( sb ); }
 				count++;
 			}
-			var light = Texture.Create( image.Width, image.Height ).WithName( $"cod4map/{map}/light_{i}.vtex" ).WithData( rgba ).Finish();
+			var light = Texture.Create( image.Width, image.Height ).WithName( $"{Host.Ident}map/{map}/light_{i}.vtex" ).WithData( rgba ).Finish();
 			_sheets.Add( light );
 
 			Texture shadow = null;
 			var primary = zone.ReadImage( world.Lightmaps[i].Primary );
 			if ( primary is { Cube: false } && TextureUtil.ToRgba( primary ) is { } shade )
 			{
-				shadow = Texture.Create( primary.Width, primary.Height ).WithName( $"cod4map/{map}/shadow_{i}.vtex" ).WithData( shade ).Finish();
+				shadow = Texture.Create( primary.Width, primary.Height ).WithName( $"{Host.Ident}map/{map}/shadow_{i}.vtex" ).WithData( shade ).Finish();
 				_sheets.Add( shadow );
 			}
 			sheets.Add( (light, shadow) );
@@ -214,19 +233,21 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 	void BuildWorld( Zone zone, WorldData world, uint address )
 	{
 		// a name outside the mount, so the saved scene finds the model again
-		var builder = Model.Builder.WithName( $"cod4map/{IWGameMount.SafeName( worldName )}" );
+		var builder = Model.Builder.WithName( $"{Host.Ident}map/{IWGameMount.SafeName( worldName )}" );
 		var sheets = BakedLight( zone, world );
 		var probes = new Dictionary<int, Texture>();
 		var probeList = zone.ReadProbes( address );
 		Texture Probe( int index )
 		{
 			if ( probes.TryGetValue( index, out var made ) ) return made;
-			made = index > 0 && index < probeList.Count ? ProbeTextureLoader.GameProbe( zone, probeList[index].Image, $"cod4map/{IWGameMount.SafeName( worldName )}/probe_{index}.vtex", true ) : null;
+			made = index > 0 && index < probeList.Count ? ProbeTextureLoader.GameProbe( zone, probeList[index].Image, $"{Host.Ident}map/{IWGameMount.SafeName( worldName )}/probe_{index}.vtex", true, Host.LightsTruly ) : null;
 			if ( made is not null ) _sheets.Add( made );
 			return probes[index] = made;
 		}
 
-		var sun = world.HasSun ? world.SunColor : [0f, 0f, 0f];
+		// as the level's own shader wants it: in true brightness, or as it is stored
+		Vector3 Light( float[] c ) => Host.LightsTruly ? (Vector3)Host.LightColor( c[0], c[1], c[2] ) : ModelBuild.ToVector( c );
+		var sun = world.HasSun ? Light( world.SunColor ) : Vector3.Zero;
 		var lamps = zone.ReadLights().ToDictionary( l => l.Index );
 		var materials = new Dictionary<(string, int), Material>();
 		Material Baked( string name, int key )
@@ -237,7 +258,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 			bool water = data.IsWater;
 			if ( !water && (sheet < 0 || sheet >= sheets.Count || sheets[sheet].Light is null) ) return null;
 			if ( materials.TryGetValue( (name, key), out var made ) ) return made;
-			var material = Host.CreateMaterial( name, $"cod4map/{IWGameMount.SafeName( worldName )}/{IWGameMount.SafeName( name )}_{sheet}_{probe}_{main}.vmat", level: true );
+			var material = Host.CreateMaterial( name, $"{Host.Ident}map/{IWGameMount.SafeName( worldName )}/{IWGameMount.SafeName( name )}_{sheet}_{probe}_{main}.vmat", level: true );
 			if ( material is not null )
 			{
 				if ( !water )
@@ -247,11 +268,11 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 				}
 				// a surface's baked shadow is of one light: the sun, a lamp, or none at all
 				var lamp = lamps.GetValueOrDefault( main );
-				material.Set( "g_vSunColor", water || lamp?.Kind == LightKind.Sun ? new Vector3( sun[0], sun[1], sun[2] ) : Vector3.Zero );
+				material.Set( "g_vSunColor", water || lamp?.Kind == LightKind.Sun ? sun : Vector3.Zero );
 				if ( !water && lamp is { Kind: LightKind.Spot or LightKind.Omni, Radius: > 0 } )
 				{
 					material.Set( "g_vLamp", new Vector4( ModelBuild.ToVector( lamp.Origin ), 1 / lamp.Radius ) );
-					material.Set( "g_vLampColor", ModelBuild.ToVector( lamp.Color ) );
+					material.Set( "g_vLampColor", Light( lamp.Color ) );
 					if ( lamp.Kind == LightKind.Spot )
 					{
 						float scale = 1 / MathF.Max( lamp.CosInner - lamp.CosOuter, 0.0001f );
@@ -261,8 +282,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 					material.Set( "g_tLampFalloff", LightFalloff( lamp.Definition ) ?? Texture.White );
 				}
 				material.Set( "g_vSunDirection", new Vector3( world.SunDirection[0], world.SunDirection[1], world.SunDirection[2] ).Normal );
-				var env = data.EnvMapParms ?? [0, 0, 1, 0];
-				material.Set( "g_vEnvMapParms", new Vector4( env[0], env[1], env[2], env[3] ) );
+				if ( water || !Host.LightsTruly ) material.Set( "g_vEnvMapParms", Host.Mirror( data ) );
 				if ( Probe( probe ) is { } cube )
 				{
 					material.Set( "g_tProbe", cube );
@@ -291,7 +311,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 	/// terrain triangles, and the collision triangles of each static model. What only stops players or only stops shots,
 	/// as a static model does, goes on objects of its own, tagged for traces to leave out.
 	/// </summary>
-	void BuildCollision( ClipMapData clip, WorldData world, Dictionary<int, Vector3> brushModels )
+	void BuildCollision( ClipMapData clip, WorldData world, Dictionary<int, Vector3> brushModels, int panes )
 	{
 		var sets = new Dictionary<(CollisionKind Kind, int Surface, bool Models), CollisionSet>();
 		GameObject ladders = null;
@@ -306,6 +326,8 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		{
 			foreach ( var brush in clip.Brushes )
 			{
+				// a pane of glass collides for itself, since it can be broken
+				if ( brush.Glass > 0 && brush.Glass <= panes ) continue;
 				var kind = Contents.Kind( brush.Contents );
 				var origin = Vector3.Zero;
 				if ( brush.Model != 0 && !brushModels.TryGetValue( brush.Model, out origin ) ) continue;
@@ -317,7 +339,9 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 			// the game's triangles wind the other way
 			for ( int i = 0; i + 2 < clip.Indices.Length; i += 3 )
 			{
-				var solid = Set( CollisionKind.Solid, clip.TriangleSurfaces[i / 3] );
+				var kind = clip.TriangleKinds.Length > 0 ? clip.TriangleKinds[i / 3] : CollisionKind.Solid;
+				if ( kind == CollisionKind.None ) continue;
+				var solid = Set( kind, clip.TriangleSurfaces[i / 3] );
 				foreach ( int corner in (int[])[i, i + 2, i + 1] )
 				{
 					solid.Indices.Add( solid.Vertices.Count );
@@ -329,7 +353,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		var models = new Dictionary<string, List<(CollisionKind Kind, int Surface, float[] Triangles)>>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var inst in world.StaticModels )
 		{
-			if ( IsBreakable( inst.Model ) || IWGameMount.IsTelevision( inst.Model ) ) continue;
+			if ( _mended.ContainsKey( inst ) || IsBreakable( inst.Model ) || Host.IsTelevision( inst.Model ) ) continue;
 			if ( !models.TryGetValue( inst.Model, out var surfaces ) )
 			{
 				models[inst.Model] = surfaces = [];
@@ -362,7 +386,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 			var surface = Contents.SurfaceTypes[type];
 			if ( set.Hulls.Count == 0 && set.Indices.Count < 3 ) continue;
 			var name = (ofModels ? "models_" : "") + kind.ToString().ToLowerInvariant();
-			var builder = Model.Builder.WithName( $"cod4map/{IWGameMount.SafeName( worldName )}_{name}_{surface}" ).WithSurface( ModelBuild.SurfaceName( type ) );
+			var builder = Model.Builder.WithName( $"{Host.Ident}map/{IWGameMount.SafeName( worldName )}_{name}_{surface}" ).WithSurface( ModelBuild.SurfaceName( type ) );
 			foreach ( var hull in set.Hulls ) builder.AddCollisionHull( hull );
 			if ( set.Indices.Count >= 3 ) builder.AddCollisionMesh( set.Vertices, set.Indices );
 
@@ -431,7 +455,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		foreach ( var light in zone.ReadLights() )
 		{
 			if ( light.Kind is not (LightKind.Spot or LightKind.Omni) || light.Radius <= 0 ) continue;
-			var color = LightColor( light.Color[0], light.Color[1], light.Color[2] );
+			var color = Host.LightColor( light.Color[0], light.Color[1], light.Color[2] );
 			if ( color.r + color.g + color.b <= 0.01f ) continue;
 
 			parent ??= new GameObject( true, "lights" );
@@ -530,7 +554,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 	/// The picture as the game finishes it: shown at the brightness it was drawn at, with no adjusting to how dark the
 	/// view is (which made the game's dim levels glow), and graded and glowing by the level's settings in its vision file.
 	/// </summary>
-	GameObject BuildLook()
+	GameObject BuildLook( string vision )
 	{
 		var go = new GameObject( true, "look" );
 		var volume = go.AddComponent<PostProcessVolume>();
@@ -540,28 +564,28 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		tone.Mode = Tonemapping.TonemappingMode.Linear;
 		tone.AutoExposureEnabled = false;
 
-		var name = PathUtil.StripExtension( System.IO.Path.GetFileName( worldName ) );
 		var look = go.AddComponent<IWFilm>();
 		look.GameIdent = Host.Ident;
-		look.LevelVision = IWFilm.LevelDefault( name );
+		look.LevelVision = vision ?? "default";
 		look.Apply( Host );
 		return go;
 	}
 
 	/// <summary>
 	/// The game's fog hides 1 - 2^-t of what is t halfway distances past its start, towards a colour given as stored. The
-	/// level's own shaders mix it in stored colour, as the game does. The game's sky is never fogged.
+	/// level's own shaders mix it as the game does: in stored colour for Call of Duty 4, and since in true brightness, as the
+	/// engine mixes its own. The game's sky is never fogged.
 	/// </summary>
-	void BuildFog( Zone zone, GameObject look )
+	void BuildFog( FogData level, GameObject look )
 	{
-		if ( zone.ReadFog() is not { } level ) return;
-		static float ToLinear( float c ) => c <= 0.04045f ? c / 12.92f : MathF.Pow( (c + 0.055f) / 1.055f, 2.4f );
+		if ( level is null ) return;
 		var fog = look.AddComponent<Fog>();
 		fog.Mode = FogMode.Exponential;
 		fog.ColorSource = FogColorSource.Constant;
-		fog.Color = new Color( ToLinear( level.Color[0] ), ToLinear( level.Color[1] ), ToLinear( level.Color[2] ) );
+		fog.Color = new Color( Linear( level.Color[0] ), Linear( level.Color[1] ), Linear( level.Color[2] ) );
 		fog.StartDistance = level.Start;
 		fog.AttenuationDistance = level.Halfway / MathF.Log( 2 );
+		fog.MaximumOpacity = level.MaxOpacity;
 		fog.SunLightingEnabled = false;
 		fog.SkyBlurDistanceEnabled = false;
 		fog.SkyAffect = 0;
@@ -580,12 +604,20 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 
 			var forward = new Vector3( inst.Axis[0], inst.Axis[1], inst.Axis[2] );
 			var up = new Vector3( inst.Axis[6], inst.Axis[7], inst.Axis[8] );
+			var mended = _mended.GetValueOrDefault( inst );
 			// the game's scenery never breaks, but a television that is scenery looks just like the ones that do
-			bool screen = IWGameMount.IsTelevision( inst.Model ), breaks = screen || IsBreakable( inst.Model );
+			bool screen = Host.IsTelevision( inst.Model ), breaks = screen || mended is not null || IsBreakable( inst.Model );
 			var go = new GameObject( breaks ? null : parent, true, inst.Model ) { IsStatic = !breaks };
 			go.WorldPosition = new Vector3( inst.Origin[0], inst.Origin[1], inst.Origin[2] );
 			go.WorldRotation = Rotation.LookAt( forward, up );
 			if ( inst.Scale > 0 && MathF.Abs( inst.Scale - 1 ) > 0.001f ) go.WorldScale = inst.Scale;
+			if ( mended is not null )
+			{
+				go.NetworkMode = NetworkMode.Object;
+				go.Tags.Add( IWMapCollision.ModelTag );
+				IWProps.Build( go, Host.Ident, PropKind.Vehicle, mended, inst.Model, false, movable: false );
+				continue;
+			}
 			go.AddComponent<ModelRenderer>().Model = model;
 			if ( !breaks ) continue;
 			go.NetworkMode = NetworkMode.Object;
@@ -596,11 +628,11 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 	}
 
 	/// <summary>
-	/// Whether something placed as scenery is one of the plates or melons that break where a level leaves them loose. The
-	/// game's scenery never breaks, but nothing tells the two apart to look at, so here both do.
+	/// Whether something placed as scenery is one of the plates, melons or suitcases that break where a level leaves them
+	/// loose. The game's scenery never breaks, but nothing tells the two apart to look at, so here both do.
 	/// </summary>
 	bool IsBreakable( string model ) =>
-		(model.StartsWith( "com_plate_round", StringComparison.OrdinalIgnoreCase ) || model.StartsWith( "me_fruit_watermelon", StringComparison.OrdinalIgnoreCase ))
+		(model.StartsWith( "com_plate_round", StringComparison.OrdinalIgnoreCase ) || model.StartsWith( "me_fruit_watermelon", StringComparison.OrdinalIgnoreCase ) || model.StartsWith( "ap_luggage", StringComparison.OrdinalIgnoreCase ))
 		&& Host.GetBreakable( model ) is not null;
 
 	Model GetModel( Dictionary<string, Model> models, string name )
@@ -620,12 +652,6 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		collider.Static = true;
 	}
 
-	/// <summary>
-	/// The game works its lighting out on colours as they are stored, where the engine does so on true brightness; a
-	/// light of the game's has the same effect here once its colour is brought to true brightness too.
-	/// </summary>
-	static Color LightColor( float r, float g, float b ) => new( MathF.Pow( MathF.Max( r, 0 ), 2.2f ), MathF.Pow( MathF.Max( g, 0 ), 2.2f ), MathF.Pow( MathF.Max( b, 0 ), 2.2f ) );
-
 	void BuildLighting( Zone zone, WorldData world, Dictionary<string, string> worldspawn )
 	{
 		if ( world.HasSun )
@@ -640,7 +666,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 				go.WorldRotation = Rotation.LookAt( -toSun.Normal );
 				var light = go.AddComponent<DirectionalLight>();
 				light.Shadows = true;
-				light.LightColor = LightColor( sun[0], sun[1], sun[2] );
+				light.LightColor = Host.LightColor( sun[0], sun[1], sun[2] );
 			}
 		}
 
@@ -649,7 +675,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 		// The shade is lit by what the game baked: the level's surfaces take it from their sheets, and everything else
 		// is given its average. A level with nothing baked has only its flat light.
 		float flat = (Floats( worldspawn.GetValueOrDefault( "ambient" ), 1 ) ?? [0])[0];
-		ambient.AddComponent<AmbientLight>().Color = _shade.r + _shade.g + _shade.b > 0 ? _shade.WithAlpha( 1 ) : LightColor( tint[0] * flat, tint[1] * flat, tint[2] * flat );
+		ambient.AddComponent<AmbientLight>().Color = _shade.r + _shade.g + _shade.b > 0 ? _shade.WithAlpha( 1 ) : Host.LightColor( tint[0] * flat, tint[1] * flat, tint[2] * flat );
 
 		if ( Host.LoadImage( world.SkyImage ) is not null && Material.Load( Host.ResourcePath( IWGameMount.SkyPath( worldName ), ".vmat" ) ) is { } material )
 		{
@@ -700,7 +726,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 
 				// what the game's scripts let be destroyed is built to be: its vehicles, fuel barrels and televisions
 				var targetname = e.GetValueOrDefault( "targetname" );
-				if ( targetname == "destructible" && e.GetValueOrDefault( "destructible_type" ) is { } destructible && Host.GetDestructible( destructible, multiplayer ) is not null )
+				if ( (Host.Engine >= 4 || targetname == "destructible") && e.GetValueOrDefault( "destructible_type" ) is { } destructible && Host.GetDestructible( destructible, multiplayer ) is not null )
 					IWProps.Build( go, Host.Ident, PropKind.Vehicle, destructible, modelName, multiplayer, movable: false );
 				else if ( IsBarrel( e ) )
 					IWProps.Build( go, Host.Ident, PropKind.Barrel, modelName, modelName, multiplayer, movable: false );
@@ -755,7 +781,7 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 	}
 
 	/// <summary>Entities are blocks of quoted key and value pairs in braces.</summary>
-	static List<Dictionary<string, string>> ParseEntities( string text )
+	internal static List<Dictionary<string, string>> ParseEntities( string text )
 	{
 		var list = new List<Dictionary<string, string>>();
 		Dictionary<string, string> current = null;

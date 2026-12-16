@@ -252,7 +252,7 @@ public sealed partial class IWNpc
 		StopShooting();
 		char side = off > 0 ? 'L' : 'R';
 		float by = MathF.Abs( off );
-		string anim = _crouched ? off > 0 ? "exposed_crouch_turn_left" : "exposed_crouch_turn_right"
+		string anim = _crouched ? off > 0 ? First( "exposed_crouch_turn_left", "exposed_crouch_turn_90_left" ) : First( "exposed_crouch_turn_right", "exposed_crouch_turn_90_right" )
 			: by > 157 ? "exposed_tracking_turn180L" : $"exposed_tracking_turn{(by > 112 ? 135 : by > 67 ? 90 : 45)}{side}";
 		float goal = BodyYaw + off;
 		yield return Do( anim, 0.15f, rate: 1.4f );
@@ -266,7 +266,7 @@ public sealed partial class IWNpc
 		// a friend does not run off after someone
 		if ( Lead is { } lead && foe.At.Distance( lead.WorldPosition ) > LeadFightRadius ) { yield return Wait( 1 ); yield break; }
 		_charging = Time.Now + 12;
-		if ( Game.Random.Float() < 0.5f ) Call( "order_move_forward", 6 );
+		if ( Game.Random.Float() < 0.5f ) Call( 6, "order_move_forward", "order_move_combat" );
 		float began = Time.Now;
 		if ( Scene.NavMesh.GetClosestPoint( foe.At, 256 ) is not { } ground ) { yield return Wait( 1 ); yield break; }
 		yield return Go( ground, 60, () => _foe is null || EnemyVisible && Time.Now - began > 0.7f || Empty || Time.Now - began > 2.5f && Time.Now > _nextCover && Reconsider() );
@@ -445,7 +445,7 @@ public sealed partial class IWNpc
 		_grenades--;
 		_nextThrow = Time.Now + Game.Random.Float( 8, 16 );
 		_holdsGrenade = true;
-		Call( Game.Random.Float() < 0.5f ? "inform_attack_grenade" : "order_action_grenade", 3 );
+		Call( 3, "inform_attack_grenade", "order_action_grenade" );
 		if ( Spot is null ) _yaw = YawTo( _foe.At );
 		yield return Do( anim, 0.2f, turns: false );
 		_holdsGrenade = false;

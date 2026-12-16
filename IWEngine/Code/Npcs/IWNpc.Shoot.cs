@@ -6,6 +6,8 @@ public sealed partial class IWNpc
 {
 	/// <summary>What the game has bullets do to a player on its normal setting: a hundred for every two hundred and seventy five.</summary>
 	const float PlayerShare = 100f / 275f;
+	/// <summary>What one of his bullets takes from a player.</summary>
+	float HurtsPlayer => (Gun is { } gun ? ContentMount?.PlayerDamage( gun.WeaponName, 50 ) ?? 50 : 50) * PlayerShare;
 
 	/// <summary>Whether he may fire when he has his gun on someone, and whether also where he last saw them.</summary>
 	bool _mayFire, _atMemory;
@@ -14,6 +16,20 @@ public sealed partial class IWNpc
 	/// <summary>How far he can bring his gun round without turning his body, and the way it points when he does not.</summary>
 	float _aimReach = 45;
 	bool _aimed;
+
+	WeaponData _numbers;
+	string _numbersOf;
+
+	/// <summary>What the game has for how well its soldiers shoot the gun he holds.</summary>
+	WeaponData Numbers
+	{
+		get
+		{
+			if ( Gun?.WeaponName is not { } name ) return null;
+			if ( _numbersOf != name ) (_numbersOf, _numbers) = (name, ContentMount?.SoldierNumbers( name ));
+			return _numbers;
+		}
+	}
 
 	bool Empty => Gun is { } gun && gun.Clip1 <= 0;
 	float Loaded => Gun is { ClipMaxSize: > 0 } gun ? gun.Clip1 / (float)gun.ClipMaxSize : 1;
@@ -171,7 +187,7 @@ public sealed partial class IWNpc
 				: target + across.Left * side * (Game.Random.Float( 20, 64 ) + 10 * (1 - chance)) + Vector3.Up * Game.Random.Float( -22, 22 );
 		}
 		float before = foe.Player ? HealthOf( foe.Who ) : 0;
-		Gun.FireFrom( new Ray( muzzle, (at - muzzle).Normal ), PlayerShare );
+		Gun.FireFrom( new Ray( muzzle, (at - muzzle).Normal ), HurtsPlayer );
 		if ( foe.Player && foe.Who.IsValid() && HealthOf( foe.Who ) is var after && before - after >= 10 )
 			Battle.Spare( foe.Who, after > 20 ? 0.35f : before > 20 ? 0.5f : 0.3f );
 		if ( _style < Firing.Burst || _burst <= 1 ) Body.Fire( KickAnim( false ) );
@@ -183,7 +199,7 @@ public sealed partial class IWNpc
 	{
 		float chance = 1;
 		// the weapon's own line of how well it does by distance
-		if ( GunData?.AccuracyGraphs is { } graphs && graphs[foe.Player ? 1 : 0] is { Length: > 0 } graph ) chance *= Along( graph, distance / 4000 );
+		if ( Numbers?.AccuracyGraphs is { } graphs && graphs[foe.Player ? 1 : 0] is { Length: > 0 } graph ) chance *= Along( graph, distance / 4000 );
 		else chance *= Math.Clamp( 1 - distance / 4000, 0.05f, 1 );
 		if ( Nav?.IsMoving == true ) chance *= 0.5f;
 		if ( foe.Who.GetComponent<PlayerController>() is { } player )
@@ -215,7 +231,7 @@ public sealed partial class IWNpc
 			if ( to.Forward.Angle( way.Forward ) < 40 ) way = to;
 		}
 		way *= Rotation.From( Game.Random.Float( -4, 4 ), Game.Random.Float( -5, 5 ), 0 );
-		Gun.FireFrom( new Ray( from, way.Forward ), PlayerShare );
+		Gun.FireFrom( new Ray( from, way.Forward ), HurtsPlayer );
 	}
 
 	// ---- reloading -------------------------------------------------------------------------------------------

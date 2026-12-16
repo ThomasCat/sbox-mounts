@@ -31,6 +31,13 @@ sealed partial class IW3Zone
 		("alt_switch", 0x1EC), ("alt_switch_world", 0x1E8),
 	];
 
+	/// <summary>The classes of weapon, in the order the game numbers them.</summary>
+	static readonly WeaponClass[] Classes =
+	[
+		WeaponClass.Rifle, WeaponClass.MachineGun, WeaponClass.Smg, WeaponClass.Spread, WeaponClass.Pistol, WeaponClass.Grenade,
+		WeaponClass.RocketLauncher, WeaponClass.Turret, WeaponClass.NonPlayer, WeaponClass.Item,
+	];
+
 	/// <summary>WeaponDef (0x878): strings, models and sound names by pointer, then settings. Times are milliseconds.</summary>
 	public override WeaponData ReadWeapon( uint weapon )
 	{
@@ -58,7 +65,7 @@ sealed partial class IW3Zone
 			HudIcon = Asset( XAssetType.Material, 0x30C ),
 			KillIcon = Asset( XAssetType.Material, 0x518 ),
 			Kind = Enum<WeaponKind>( 0x12C, 4 ),
-			Class = Enum<WeaponClass>( 0x130, 10 ),
+			Class = Classes[Math.Clamp( I32( weapon + 0x130 ), 0, Classes.Length - 1 )],
 			Inventory = Enum<WeaponInventory>( 0x13C, 4 ),
 			Fire = Enum<WeaponFire>( 0x140, 5 ),
 			StartAmmo = I32( weapon + 0x320 ),
@@ -80,7 +87,8 @@ sealed partial class IW3Zone
 			MeleeChargeTime = Seconds( 0x384 ),
 			QuickRaiseTime = Seconds( 0x3B8 ),
 			QuickDropTime = Seconds( 0x3B4 ),
-			OffhandClass = I32( weapon + 0x144 ),
+			// 1 for frags, 2 and 3 for the special grenades
+			IsSpecial = I32( weapon + 0x144 ) != 1,
 			GogglesOnTime = Seconds( 0x3D4 ),
 			GogglesOnBlack = Seconds( 0x3D8 ),
 			GogglesOnPower = Seconds( 0x3DC ),
@@ -223,6 +231,7 @@ sealed partial class IW3Zone
 				Speed = I32( weapon + 0x568 ),
 				SpeedUp = I32( weapon + 0x56C ),
 				SpeedForward = I32( weapon + 0x570 ),
+				Trail = Asset( XAssetType.Fx, 0x6A8 ),
 				Blast = Enum<BlastKind>( 0x588, 7 ),
 				BlastEffect = Asset( XAssetType.Fx, 0x58C ),
 				BlastSound = SoundAt( weapon + 0x598 ),
@@ -256,13 +265,15 @@ sealed partial class IW3Zone
 					WanderTime = F32( weapon + 0x810 ),
 					WanderTurn = F32( weapon + 0x814 ),
 					WanderDistance = I32( weapon + 0x818 ),
-					Trail = Asset( XAssetType.Fx, 0x6A8 ),
 					Sound = SoundAt( weapon + 0x164 ),
 					DudEffect = Asset( XAssetType.Fx, 0x594 ),
 					DudSound = SoundAt( weapon + 0x59C ),
 				};
 			}
 		}
+
+		data.IsGrenade = data.Thrown is not null && data.Inventory == WeaponInventory.Offhand;
+		data.HeldModel = data.WorldModel;
 
 		// multiplayer's weapons were left without goggles: they get what every campaign weapon has
 		if ( data.GogglesOnTime <= 0 ) (data.GogglesOnTime, data.GogglesOnBlack, data.GogglesOnPower) = (1.5f, 0.6f, 1);

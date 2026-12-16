@@ -51,6 +51,15 @@ public abstract partial class Zone
 	/// <summary>The files alone of a sound alias's sounds.</summary>
 	public abstract List<string> ReadSoundAlias( uint list );
 
+	// ---- what only some have -------------------------------------------------------------------
+
+	/// <summary>The boxes of a level's triggers, by the number their entities give.</summary>
+	public virtual List<(float[] Min, float[] Max)> ReadTriggerBoxes( uint mapEnts ) => [];
+	/// <summary>The panes of a level that can be broken.</summary>
+	public virtual List<GlassPane> ReadGlass( uint fxWorld ) => [];
+	public virtual FontData ReadFont( uint font ) => null;
+	public virtual VehicleSounds ReadVehicleSounds( uint vehicle ) => null;
+
 	// ---- the same in every game ----------------------------------------------------------------
 
 	/// <summary>Name of the asset a pointer leads to, without the reference marker.</summary>
@@ -123,6 +132,13 @@ public abstract partial class Zone
 		}
 		return level ?? art;
 	}
+
+	/// <summary>
+	/// The look a level starts with: the name of its vision file, and its fog. Where its scripts do not say which vision file,
+	/// it is the one of the level's own name.
+	/// </summary>
+	/// <param name="hasVision">Whether there is a vision file of a name.</param>
+	public abstract (string Vision, FogData Fog) ReadLook( Func<string, bool> hasVision );
 
 	/// <summary>
 	/// The effects a level places, from its createfx script: each made by a call to createOneshotEffect or createLoopEffect

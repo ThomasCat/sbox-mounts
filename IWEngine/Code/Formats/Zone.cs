@@ -8,9 +8,14 @@ public enum XAssetType
 {
 	XModelPieces,
 	PhysPreset,
+	PhysCollmap,
 	XAnim,
+	XModelSurfs,
 	XModel,
 	Material,
+	PixelShader,
+	VertexShader,
+	VertexDecl,
 	TechniqueSet,
 	Image,
 	Sound,
@@ -22,6 +27,7 @@ public enum XAssetType
 	GameWorldSp,
 	GameWorldMp,
 	MapEnts,
+	FxWorld,
 	GfxWorld,
 	LightDef,
 	UiMap,
@@ -39,6 +45,11 @@ public enum XAssetType
 	XModelAlias,
 	RawFile,
 	StringTable,
+	LeaderboardDef,
+	StructuredDataDef,
+	Tracer,
+	Vehicle,
+	AddonMapEnts,
 }
 
 public sealed class ZoneException( string message ) : Exception( message );

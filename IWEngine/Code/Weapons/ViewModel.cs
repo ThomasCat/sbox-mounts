@@ -1,4 +1,5 @@
 using IWEngine.Formats;
+using IWEngine.IW4;
 
 namespace IWEngine;
 
@@ -32,7 +33,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<IWGameMount>
 	{
 		var weapon = Host.GetWeaponData( weaponName );
 		if ( weapon is null ) return null;
-		if ( !Host.Find( XAssetType.XModel, IWGameMount.HandsOf( weapon ), out var zone, out var address ) ) return null;
+		if ( !Host.Find( XAssetType.XModel, Host.HandsOf( weapon ), out var zone, out var address ) ) return null;
 		var hands = zone.ReadModel( address );
 		if ( !Host.Find( XAssetType.XModel, weapon.GunModel, out zone, out address ) ) return null;
 		var gun = zone.ReadModel( address );
@@ -63,7 +64,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<IWGameMount>
 		if ( bones.Count > 255 ) return null;
 
 		// a grenade is gone from the hand once it has been thrown
-		float left = weapon is { Thrown: { } thrown, Inventory: WeaponInventory.Offhand } ? thrown.Delay : float.MaxValue;
+		float left = weapon is { Thrown: { } thrown } && (weapon.IsGrenade || Streaks.Of( weaponName )?.Use == StreakUse.Marker) ? thrown.Delay : float.MaxValue;
 		var held = gun.Bones.Select( b => b.Name ).ToHashSet();
 
 		foreach ( var surface in hands.Surfaces ) surface.BoneIndices ??= new byte[surface.VertexCount * 4];
@@ -172,6 +173,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<IWGameMount>
 			{
 				var rotation = AnimData.Rotation( track, frame, q ) ? new Rotation( q[0], q[1], q[2], q[3] ) : Rotation.Identity;
 				var position = bone.Stored;
+				// the Barrett's bolt is a million units off as it is drawn and put away: it stays on the gun instead
 				if ( AnimData.Translation( track, frame, t ) && new Vector3( t[0], t[1], t[2] ) is { Length: < FarthestMove } moved ) position += moved;
 				local = new Transform( position, rotation );
 			}

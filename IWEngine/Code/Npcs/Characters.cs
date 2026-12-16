@@ -9,6 +9,8 @@ sealed class CharacterData
 {
 	public string Name, Body, Voice;
 	public List<string> Parts = [];
+	/// <summary>The game's list of heads it gives one of to whoever looks like this, or null for one whose head is always the same.</summary>
+	public string Heads;
 	/// <summary>The hat that comes off when the head is hit, also one of the parts, or null.</summary>
 	public string Hat;
 }
@@ -16,7 +18,9 @@ sealed class CharacterData
 /// <summary>A kind of soldier: whose side it is on, what it carries, how it fights and who it can look like.</summary>
 sealed class SoldierData
 {
-	public string Name, Team, Kind, Weapon, SecondaryWeapon, Sidearm, Grenade;
+	public string Name, Team, Kind, SecondaryWeapon, Sidearm, Grenade;
+	/// <summary>The weapons he is given one of.</summary>
+	public List<string> Weapons = [];
 	public float Accuracy = 0.2f;
 	public int Health = 150, Grenades;
 	/// <summary>The distances it likes to fight at, and how far beyond each it will still put up with.</summary>
@@ -28,10 +32,12 @@ sealed class SoldierData
 
 public abstract partial class IWGameMount
 {
-	const string SoldierFolder = "aitype/", CharacterFolder = "character/", RagdollFile = "ragdoll.cfg";
+	const string SoldierFolder = "aitype/", CharacterFolder = "character/", HeadFolder = "xmodelalias/", RagdollFile = "ragdoll.cfg";
 
 	readonly ConcurrentDictionary<string, SoldierData> _soldiers = new( StringComparer.OrdinalIgnoreCase );
 	readonly ConcurrentDictionary<string, CharacterData> _characters = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>The lists of heads that characters of a kind share.</summary>
+	readonly ConcurrentDictionary<string, List<string>> _heads = new( StringComparer.OrdinalIgnoreCase );
 	readonly ConcurrentDictionary<string, Rig> _rigs = new( StringComparer.OrdinalIgnoreCase );
 	readonly ConcurrentDictionary<string, AnimData> _anims = new( StringComparer.OrdinalIgnoreCase );
 	RagdollData _ragdoll;
@@ -40,6 +46,7 @@ public abstract partial class IWGameMount
 	{
 		_soldiers.Clear();
 		_characters.Clear();
+		_heads.Clear();
 		_rigs.Clear();
 		_anims.Clear();
 		_ragdoll = null;
@@ -57,6 +64,12 @@ public abstract partial class IWGameMount
 			if ( zone.ReadRawFile( name ) is not { Length: > 0 } text ) return;
 			if ( soldier ) { if ( ReadSoldier( key, text ) is { } data ) _soldiers.TryAdd( key, data ); }
 			else if ( ReadCharacter( key, text ) is { } data ) _characters.TryAdd( key, data );
+		}
+		else if ( name.StartsWith( HeadFolder, StringComparison.OrdinalIgnoreCase ) )
+		{
+			var key = PathUtil.StripExtension( name[HeadFolder.Length..] );
+			if ( _heads.ContainsKey( key ) || zone.ReadRawFile( name ) is not { Length: > 0 } text ) return;
+			_heads.TryAdd( key, Regex.Matches( Main( text ), @"a\[\d+\]\s*=\s*""([^""]+)""" ).Select( m => m.Groups[1].Value ).ToList() );
 		}
 		else if ( _ragdoll is null && name.Equals( RagdollFile, StringComparison.OrdinalIgnoreCase ) && zone.ReadRawFile( name ) is { } config ) _ragdoll = RagdollData.Read( config );
 	}
@@ -83,12 +96,15 @@ public abstract partial class IWGameMount
 
 		var data = new SoldierData
 		{
-			Name = name, Team = Text( "team" ), Kind = Text( "type" ), Weapon = Text( "weapon" ), SecondaryWeapon = Text( "secondaryweapon" ),
+			Name = name, Team = Text( "team" ), Kind = Text( "type" ), SecondaryWeapon = Text( "secondaryweapon" ),
 			Sidearm = Text( "sidearm" ), Grenade = Text( "grenadeWeapon" ), Accuracy = Number( "accuracy", 0.2f ), Health = (int)Number( "health", 150 ), Grenades = (int)Number( "grenadeAmmo", 0 ),
 		};
 		if ( Pair( "setEngagementMinDist" ) is var (min, under) ) (data.EngageMin, data.EngageMinFalloff) = (min, under);
 		if ( Pair( "setEngagementMaxDist" ) is var (max, over) ) (data.EngageMax, data.EngageMaxFalloff) = (max, over);
-		foreach ( Match m in Regex.Matches( text, @"character\\(\w+)::main", RegexOptions.IgnoreCase ) )
+		foreach ( Match m in Regex.Matches( text, @"self\.weapon\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase ) )
+			if ( !data.Weapons.Contains( m.Groups[1].Value ) ) data.Weapons.Add( m.Groups[1].Value );
+		// Modern Warfare 2's scripts are full of one that picks a gun, whose name is as a look's would be
+		foreach ( Match m in Regex.Matches( text, @"(?<!codescripts\\)character\\(\w+)::main", RegexOptions.IgnoreCase ) )
 			if ( !data.Characters.Contains( m.Groups[1].Value ) ) data.Characters.Add( m.Groups[1].Value );
 		return data.Characters.Count == 0 || data.Team is null ? null : data;
 	}
@@ -102,6 +118,8 @@ public abstract partial class IWGameMount
 		var voice = Regex.Match( text, @"self\.voice\s*=\s*""([^""]*)""", RegexOptions.IgnoreCase );
 		if ( voice.Success ) data.Voice = voice.Groups[1].Value;
 		foreach ( Match m in Regex.Matches( text, @"self\s+attach\(\s*""([^""]+)""", RegexOptions.IgnoreCase ) ) data.Parts.Add( m.Groups[1].Value );
+		var heads = Regex.Match( text, @"attachHead\(\s*""[^""]*""\s*,\s*xmodelalias\\(\w+)::main", RegexOptions.IgnoreCase );
+		if ( heads.Success ) data.Heads = heads.Groups[1].Value;
 		var hat = Regex.Match( text, @"self\.hatModel\s*=\s*""([^""]+)""", RegexOptions.IgnoreCase );
 		if ( hat.Success ) data.Parts.Add( data.Hat = hat.Groups[1].Value );
 		return data;
@@ -145,73 +163,93 @@ public abstract partial class IWGameMount
 	}
 
 	/// <summary>
-	/// The weapon of the mount's that stands for one a soldier is given. The campaign's names for guns are not the multiplayer
-	/// game's, which are the ones mounted where there are both.
+	/// One of these animations by chance, of those the game has: they share most, and each has some the other does not. Null
+	/// if it has none of them.
 	/// </summary>
-	internal string SoldierWeapon( SoldierData soldier )
+	internal string AnyAnim( params string[] names ) => names.Where( n => Has( XAssetType.XAnim, n ) ).ToList() is { Count: > 0 } known ? Game.Random.FromList( known ) : null;
+	/// <summary>The first of these animations that the game has.</summary>
+	internal string FirstAnim( params string[] names ) => names.FirstOrDefault( n => Has( XAssetType.XAnim, n ) );
+
+	/// <summary>Those of the mount's weapons that stand for the ones a soldier is given, or for his second or his pistol if none does.</summary>
+	internal List<string> SoldierWeapons( SoldierData soldier )
 	{
-		foreach ( var name in new[] { soldier.Weapon, soldier.SecondaryWeapon, soldier.Sidearm } )
-			if ( UsableWeapon( name ) is { } found ) return found;
-		return null;
+		var guns = soldier.Weapons.Select( UsableWeapon ).Where( w => w is not null ).Distinct( StringComparer.OrdinalIgnoreCase ).ToList();
+		if ( guns.Count == 0 && (UsableWeapon( soldier.SecondaryWeapon ) ?? UsableWeapon( soldier.Sidearm )) is { } other ) guns.Add( other );
+		return guns;
 	}
 
-	internal string UsableWeapon( string name )
-	{
-		if ( string.IsNullOrEmpty( name ) ) return null;
-		var plain = name.Replace( "_grunt", "" ).Replace( "_basic", "" ).Replace( "_woodland", "" ).Replace( "_cgoship", "" );
-		string[] tries =
-		[
-			name + "_mp", name, plain + "_mp", plain, plain.Replace( "_grenadier", "_gl" ) + "_mp", plain.Replace( "_grenadier", "" ) + "_mp",
-			plain.Replace( "_sd", "_silencer" ) + "_mp", plain.Replace( "m14_scoped_silencer", "m21" ).Replace( "m14_scoped", "m21" ) + "_mp", plain.Split( '_' )[0] + "_mp",
-		];
-		return tries.FirstOrDefault( t => GetWeaponData( t ) is { Thrown: null } w && IsUsable( w ) );
-	}
+	/// <summary>
+	/// The mount's weapon that stands for one of the campaign's, or null. Where both the campaign and multiplayer have a gun
+	/// it is multiplayer's that is mounted, and their names for it are not the same.
+	/// </summary>
+	internal abstract string UsableWeapon( string name );
+	/// <summary>What says how well a computer's soldier shoots a gun and what it does to a player then: the gun itself, or another that stands for it.</summary>
+	internal virtual WeaponData SoldierNumbers( string weapon ) => GetWeaponData( weapon );
+	/// <summary>The damage a computer's soldier does a player with a gun, or what is given where the game does not say.</summary>
+	internal float PlayerDamage( string weapon, float otherwise ) =>
+		SoldierNumbers( weapon ) is { PlayerDamage: > 0 } numbers ? numbers.PlayerDamage : Engine < 4 && GetWeaponData( weapon ) is { } data ? data.Damage : otherwise;
+	/// <summary>Whose voice an enemy has who is given none of his own.</summary>
+	internal abstract string EnemyVoice { get; }
 
-	/// <summary>Soldiers with a part in a story and nothing else to them: passengers, the dead, the wounded, and those seen only from the air.</summary>
-	static readonly string[] Extras = ["_ac130_", "_coup_", "_dead_", "_dmg", "_gimp", "_vip", "_jeepride", "civilian_", "_at_rpg7", "_stinger", "_silencer", "_nvg", "_maskup", "_no_helmet", "_ghillie_sniper"];
+	/// <summary>What the names have in them of soldiers with a part in a story and nothing else to them.</summary>
+	private protected abstract string[] Extras { get; }
+	/// <summary>Whose a soldier is, by what his name in the game has in it. The first that fits counts.</summary>
+	private protected abstract (string Part, string Title)[] SoldierSides { get; }
+	/// <summary>What to call a kind of soldier besides whose he is: what he fights with.</summary>
+	private protected abstract string SoldierTitle( SoldierData soldier, string part, string title );
+
+	/// <summary>
+	/// The game gives whoever has one of these looks a head out of a list as they appear. Each body with each head is a
+	/// look of its own here, the first of them under the name the game has.
+	/// </summary>
+	void DealHeads()
+	{
+		foreach ( var (name, look) in _characters.ToList() )
+		{
+			if ( look.Heads is null || !_heads.TryGetValue( look.Heads, out var heads ) ) continue;
+			var known = heads.Where( h => Has( XAssetType.XModel, h ) ).ToList();
+			var all = new List<string>();
+			for ( int i = 0; i < known.Count; i++ )
+			{
+				var key = i == 0 ? name : $"{name}_head{i + 1}";
+				_characters[key] = new CharacterData { Name = key, Body = look.Body, Voice = look.Voice, Hat = look.Hat, Parts = [known[i], .. look.Parts] };
+				all.Add( key );
+			}
+			if ( all.Count == 0 ) continue;
+			foreach ( var soldier in _soldiers.Values )
+				if ( soldier.Characters.FindIndex( c => c.Equals( name, StringComparison.OrdinalIgnoreCase ) ) is var at and >= 0 )
+				{
+					soldier.Characters.RemoveAt( at );
+					soldier.Characters.InsertRange( at, all );
+				}
+		}
+	}
 
 	void MountNpcs( MountContext context )
 	{
+		DealHeads();
 		var looks = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var titles = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var soldier in _soldiers.Values.OrderBy( s => s.Name, StringComparer.OrdinalIgnoreCase ) )
 		{
 			soldier.Characters.RemoveAll( c => GetCharacter( c ) is not { } look || !Has( XAssetType.XModel, look.Body ) );
 			if ( soldier.Characters.Count == 0 ) continue;
 			foreach ( var character in soldier.Characters )
 				if ( looks.Add( character ) ) context.Add( ResourceType.Model, CharacterPath( character ), new CharacterLoader( character ) );
-			if ( Extras.Any( e => soldier.Name.Contains( e, StringComparison.OrdinalIgnoreCase ) ) || !soldier.Dog && SoldierWeapon( soldier ) is null ) continue;
+			if ( Extras.Any( e => soldier.Name.Contains( e, StringComparison.OrdinalIgnoreCase ) ) || !soldier.Dog && SoldierWeapons( soldier ).Count == 0 ) continue;
+			// Modern Warfare 2 has some twice over
+			if ( Engine >= 4 && !titles.Add( SoldierTitle( soldier ) ) ) continue;
 			var loader = new SoldierLoader( soldier.Name );
 			loader.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, SoldierPath( soldier.Name ), loader );
 		}
 	}
 
-	static readonly (string Part, string Title)[] SoldierSides =
-	[
-		("hero_price", "Captain Price"), ("hero_gaz", "Gaz"), ("hero_mark", "Griggs"), ("hero_kamarov", "Sergeant Kamarov"), ("hero_vasquez", "Lieutenant Vasquez"),
-		("nvg_marine", "Marine (Night)"), ("marine_woodland", "Marine (Woodland)"), ("marine", "Marine"), ("blackkit", "SAS (Black Kit)"), ("sas_woodland", "SAS"),
-		("ally_russian", "Loyalist"), ("enemy_arab", "OpFor"), ("enemy_merc", "Ultranationalist Elite"), ("enemy_opforce", "Ultranationalist"),
-		("pilot_velinda", "Pilot Pelayo"), ("pilot_zach", "Pilot"), ("sonofzakhaev", "Victor Zakhaev"), ("al_asad", "Khaled Al-Asad"), ("zakhaev", "Imran Zakhaev"),
-	];
-
 	/// <summary>What to call a kind of soldier, from its name in the game: whose it is and what it fights with.</summary>
 	internal string SoldierTitle( SoldierData soldier )
 	{
 		if ( soldier.Dog ) return "Attack Dog";
 		var side = SoldierSides.FirstOrDefault( s => soldier.Name.Contains( s.Part, StringComparison.OrdinalIgnoreCase ) );
-		var title = side.Title ?? soldier.Name.Replace( '_', ' ' );
-		if ( side.Part?.StartsWith( "hero" ) == true )
-			return soldier.Name.Contains( "blackkit" ) ? title + " (Black Kit)" : soldier.Name.Contains( "woodland" ) ? title + " (Woodland)" : soldier.Name.Contains( "ghillie" ) ? title + " (Ghillie)" : title;
-		var role = soldier.Name.Split( '_' ) switch
-		{
-			var p when p.Contains( "lmg" ) => "Machine Gunner",
-			var p when p.Contains( "smg" ) => "Submachine Gunner",
-			var p when p.Contains( "shtgn" ) => "Shotgunner",
-			var p when p.Contains( "snpr" ) => "Sniper",
-			var p when p.Contains( "pstl" ) => "Pistolman",
-			var p when p.Contains( "ar" ) => "Rifleman",
-			_ => null,
-		};
-		return role is null ? title : $"{title} {role}, {WeaponTitle( GetWeaponData( SoldierWeapon( soldier ) ) )}";
+		return SoldierTitle( soldier, side.Part ?? "", side.Title ?? soldier.Name.Replace( '_', ' ' ) );
 	}
 }

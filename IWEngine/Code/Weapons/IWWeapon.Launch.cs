@@ -3,13 +3,13 @@ using IWEngine.Formats;
 namespace IWEngine;
 
 /// <summary>
-/// Launchers, and the one under a rifle's barrel. The game has that as a weapon of its own that cannot be had or chosen by
-/// itself: a key changes the rifle to it and back, with its own round, reserve, animations and cross hair. Here it is a
-/// second mode of the rifle. Whichever mode is on is what the engine sees, and the other's round waits by.
+/// Launchers, and the grenade launcher or shotgun under a rifle's barrel. The game has that as a weapon of its own that
+/// cannot be had or chosen by itself: a key changes the rifle to it and back, with its own rounds, reserve, animations and
+/// cross hair. Here it is a second mode of the rifle. Whichever mode is on is what the engine sees, and the other's rounds wait by.
 /// </summary>
 public sealed partial class IWWeapon
 {
-	[ConVar( "cod4.key_altweapon", ConVarFlags.Saved, Help = "Key that changes a Call of Duty 4 rifle to its grenade launcher and back" )]
+	[ConVar( "cod4.key_altweapon", ConVarFlags.Saved, Help = "Key that changes a Call of Duty rifle to the grenade launcher or shotgun under its barrel and back" )]
 	public static string AltWeaponKey { get; set; } = "Y";
 
 	/// <summary>Whether the weapon is in its other mode.</summary>
@@ -19,7 +19,7 @@ public sealed partial class IWWeapon
 
 	WeaponInfo _altInfo;
 	WeaponInfo MainInfo => _info ??= ContentMount?.GetWeaponInfo( WeaponName );
-	WeaponInfo AltInfo => _altInfo ??= MainInfo is { } main && ContentMount is { } mount ? mount.GetWeaponInfo( mount.LauncherOf( main.Data )?.Name ) : null;
+	WeaponInfo AltInfo => _altInfo ??= MainInfo is { } main && ContentMount is { } mount ? mount.GetWeaponInfo( mount.UnderBarrel( main.Data )?.Name ) : null;
 
 	// the mode the settings were last made for
 	bool _fitted;
@@ -30,9 +30,12 @@ public sealed partial class IWWeapon
 	TimeSince _autoReloaded = 10;
 
 	internal bool Changing => _changing;
-	bool Launches => Info?.Data.Launched is not null;
+	bool Launches => Streak is null && Info?.Data.Launched is not null;
 
-	BaseAmmoResource AmmoOf( WeaponInfo info ) => GameResource.Load<BaseAmmoResource>( ContentMount.ResourcePath( IWGameMount.AmmoPath( info.Data.AmmoName ), "" ) );
+	/// <summary>The rounds a weapon comes with besides those in it. Modern Warfare 2 counts a launcher's one round among them.</summary>
+	int Reserve( WeaponData w ) => Math.Max( 0, w.StartAmmo - (w.Launched is not null && ContentMount.Engine >= 4 ? w.ClipSize : 0) );
+
+	BaseAmmoResource AmmoOf( WeaponInfo info ) => GameResource.Load<BaseAmmoResource>( ContentMount.ResourcePath( IWGameMount.AmmoPath( ContentMount.AmmoName( info.Data ) ), "" ) );
 
 	void OnModeChanged( bool before, bool now ) => FitMode();
 
@@ -66,7 +69,7 @@ public sealed partial class IWWeapon
 		base.OnAdded( inventory );
 		if ( OtherClip >= 0 || AltInfo is not { } alt ) return;
 		OtherClip = alt.Data.ClipSize;
-		if ( AmmoOf( alt ) is { } ammo && !inventory.HasAmmo( ammo ) ) inventory.GiveAmmo( ammo, Math.Max( 0, alt.Data.StartAmmo ) );
+		if ( AmmoOf( alt ) is { } ammo && !inventory.HasAmmo( ammo ) ) inventory.GiveAmmo( ammo, Reserve( alt.Data ) );
 	}
 
 	/// <summary>Another of a rifle already carried gives up its rounds, which are the rifle's whichever mode that one is in.</summary>
@@ -107,13 +110,14 @@ public sealed partial class IWWeapon
 		_changing = false;
 	}
 
-	/// <summary>Looks after the launcher: the key, its one round going in by itself, and the rifle back when there are none left.</summary>
+	/// <summary>Looks after the other mode: its key, a launcher's one round going in by itself, and the rifle back when there are none left.</summary>
 	void WorkLauncher()
 	{
 		if ( KeyPressed( AltWeaponKey ) ) ChangeMode();
-		if ( !Launches || IsReloading || Busy || Clip1 > 0 || NextPrimaryFire > 0 ) return;
+		if ( IsReloading || Busy || Clip1 > 0 || NextPrimaryFire > 0 ) return;
 		if ( Ammo1 > 0 )
 		{
+			if ( !Launches ) return;
 			if ( _autoReloaded < 0.3f || !CanReload() ) return;
 			_autoReloaded = 0;
 			Reload();
@@ -133,7 +137,7 @@ public sealed partial class IWWeapon
 	/// <summary>A rocket waits for the sights: the trigger raises them, and holds them up until it is gone.</summary>
 	bool AsksToLaunch( bool pulled )
 	{
-		if ( Info?.Data is not { AimToFire: true } ) return pulled;
+		if ( !Launches || !Info.Data.AimToFire ) return pulled;
 		if ( !HasPrimaryAmmo() || IsReloading || Busy ) { _sightsAsked = false; return pulled; }
 		if ( pulled ) _sightsAsked = true;
 		return _sightsAsked && Aim >= 1;

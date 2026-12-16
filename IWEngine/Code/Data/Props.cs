@@ -43,17 +43,24 @@ public sealed class DestructibleState
 	public float? AlsoDamageParent;
 	/// <summary>How hard the object's explosion throws this part, as a scale of the explosion's force; none leaves it on.</summary>
 	public float? PhysicsOnExplosion;
-	public string Fx, FxTag;
-	public bool FxUseTagAngles = true;
-	public string LoopFx, LoopFxTag;
-	public float LoopFxRate;
+	/// <summary>The share of a hit on the whole object that this part takes as well.</summary>
+	public float? ReceiveFromParent;
+	/// <summary>How much more a blast does it than it would a person, where the object sets that itself.</summary>
+	public float? SplashScale;
+	/// <summary>Effects, each with the bone it plays at, whether it turns with the bone, and the kind of damage it is for.</summary>
+	public List<(string Name, string Tag, bool UseTagAngles, string Cause)> Fx = [];
+	/// <summary>Effects played again and again, each with its bone and the seconds between.</summary>
+	public List<(string Name, string Tag, float Rate)> LoopFx = [];
 	public float DrainAmount, DrainInterval;
 	/// <summary>Sound aliases, each with the kind of damage it plays for, or null for any.</summary>
 	public List<(string Alias, string Cause)> Sounds = [], LoopSounds = [];
-	/// <summary>The part comes off as a loose object.</summary>
-	public bool Physics;
+	/// <summary>
+	/// The parts that come off as loose objects, by their bones, each with the speed it leaves at along the bone's axes. No
+	/// bone is the part itself, and no speed is away from whoever hit it.
+	/// </summary>
+	public List<(string Tag, float[] Velocity)> Physics = [];
 	public bool Explodes;
-	public float ForceMin, ForceMax, Range, MinDamage, MaxDamage;
+	public float ForceMin, ForceMax, Range, MinDamage, MaxDamage, OriginOffset = 80;
 }
 
 /// <summary>
@@ -62,7 +69,11 @@ public sealed class DestructibleState
 public sealed class DestructibleType
 {
 	public string Name;
+	/// <summary>The bone that is the object itself: a hit on it is one on the whole, and not on a part.</summary>
+	public string BaseTag;
+	/// <summary>Whether it is worked as Call of Duty 4 works them, rather than as the games since do.</summary>
+	public bool First;
 	public List<List<DestructibleState>> Parts = [];
-	/// <summary>The model the object is placed with: the first its own states name.</summary>
+	/// <summary>The model the object is placed with, where the script names it: the first its own states do.</summary>
 	public string BaseModel => Parts.Count > 0 ? Parts[0].Select( s => s.Model ).FirstOrDefault( m => m is not null ) : null;
 }

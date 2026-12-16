@@ -1,7 +1,7 @@
 namespace IWEngine.Formats;
 
 /// <summary>
-/// An .iwi image (version 6, Call of Duty 4). After a 28 byte header the mip levels follow, smallest first; a cube map
+/// An .iwi image (version 6 for Call of Duty 4, 8 for Modern Warfare 2). After a header of 28 bytes, or 32, the mip levels follow, smallest first; a cube map
 /// stores its six faces one after another in every level.
 /// </summary>
 public sealed class IwiImage
@@ -11,18 +11,21 @@ public sealed class IwiImage
 	/// <summary>For compressed images: the levels as stored, smallest first. Otherwise the largest level as RGBA.</summary>
 	public byte[] Data;
 
-	const int HeaderSize = 28;
-
 	public static IwiImage Decode( byte[] file )
 	{
-		if ( file is null || file.Length <= HeaderSize || file[0] != 'I' || file[1] != 'W' || file[2] != 'i' ) return null;
-		if ( file[3] is not (5 or 6) ) return null;
+		if ( file is null || file.Length <= 28 || file[0] != 'I' || file[1] != 'W' || file[2] != 'i' ) return null;
+		if ( file[3] is not (5 or 6 or 8) ) return null;
 
-		int format = file[4], flags = file[5];
-		int width = file[6] | file[7] << 8, height = file[8] | file[9] << 8;
+		// the format, the flags and the size; the later version has the flags first and in four bytes. Of the flags, 2 is
+		// for the largest level alone, and one is for a cube
+		bool later = file[3] == 8;
+		int headerSize = later ? 32 : 28, at = later ? 10 : 6;
+		int format = file[later ? 8 : 4], flags = file[later ? 4 : 5];
+		bool cube = later ? (file[6] & 1) != 0 : (flags & 4) != 0;
+		int width = file[at] | file[at + 1] << 8, height = file[at + 2] | file[at + 3] << 8;
 		if ( width <= 0 || height <= 0 ) return null;
 
-		var image = new IwiImage { Width = width, Height = height, Faces = (flags & 4) != 0 ? 6 : 1 };
+		var image = new IwiImage { Width = width, Height = height, Faces = cube ? 6 : 1 };
 		int bytesPerPixel = 0;
 		switch ( format )
 		{
@@ -30,7 +33,7 @@ public sealed class IwiImage
 			case 2: bytesPerPixel = 3; break;
 			case 3: bytesPerPixel = 2; break;
 			case 4 or 5: bytesPerPixel = 1; break;
-			case >= 6 and <= 10: return DecodeWavelet( file, image, format - 5, (flags & 2) == 0 );
+			case >= 6 and <= 10: return DecodeWavelet( file.AsSpan( headerSize ), image, format - 5, (flags & 2) == 0 );
 			case 11: image.Format = PixelFormat.Dxt1; break;
 			case 12: image.Format = PixelFormat.Dxt3; break;
 			case 13: image.Format = PixelFormat.Dxt5; break;
@@ -44,7 +47,7 @@ public sealed class IwiImage
 		}
 
 		// how many levels the file holds
-		int available = file.Length - HeaderSize, total = 0, levels = 0;
+		int available = file.Length - headerSize, total = 0, levels = 0;
 		while ( levels < 16 && total + LevelSize( levels ) <= available )
 		{
 			total += LevelSize( levels++ );
@@ -66,11 +69,11 @@ public sealed class IwiImage
 	}
 
 	/// <summary>An image packed as wavelets: the same plain formats, in the same order, once unpacked.</summary>
-	static IwiImage DecodeWavelet( byte[] file, IwiImage image, int format, bool mips )
+	static IwiImage DecodeWavelet( ReadOnlySpan<byte> data, IwiImage image, int format, bool mips )
 	{
 		if ( image.Faces != 1 ) return null;
 		int channels = format switch { 1 => 4, 2 => 3, 3 => 2, _ => 1 };
-		var pixels = Wavelet.Decode( file.AsSpan( HeaderSize ), image.Width, image.Height, channels, mips );
+		var pixels = Wavelet.Decode( data, image.Width, image.Height, channels, mips );
 		return pixels is null ? null : Plain( image, pixels, format );
 	}
 

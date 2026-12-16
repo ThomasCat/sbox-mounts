@@ -73,14 +73,20 @@ public sealed class MaterialData
 	/// <summary>The dot of a reflex sight, which is seen through its glass as if far away.</summary>
 	public bool Reflex;
 	public float[] Tint;
+	/// <summary>The colours something to be placed glows in, seen face on and edge on. Null for the rest.</summary>
+	public float[] GlowFace, GlowEdge;
 	/// <summary>How the surface mirrors: straight on, edge on, how fast one gives way to the other, and the sun's glint.</summary>
 	public float[] EnvMapParms;
 	/// <summary>Water's colour, how it mirrors (straight on, edge on, power), its wave height, wind speed, gravity and wind direction.</summary>
 	public float[] WaterColor, WaterMirror, WaterWaves, WaterWind;
+	/// <summary>How fast its pictures slide across it, in their own widths and heights a second, and turn, in radians a second.</summary>
+	public float[] Scroll;
+	/// <summary>Set for what has no picture of its own: it only bends what is behind it, or was left without techniques.</summary>
+	public bool NoPicture;
 	public bool IsSky => TechniqueSet is not null && TechniqueSet.Contains( "sky" );
 	/// <summary>Tool surfaces that only cast shadows or seal the level, which the game never draws.</summary>
-	public bool IsHidden => TechniqueSet is not null && (TechniqueSet.Contains( "wc_tools" ) || TechniqueSet.Contains( "shadowcaster" ) || TechniqueSet.Contains( "distfalloff" ));
-	public bool IsWater => TechniqueSet is not null && TechniqueSet.Contains( "water" );
+	public bool IsHidden => NoPicture || TechniqueSet is not null && (TechniqueSet.Contains( "wc_tools" ) || TechniqueSet.Contains( "shadowcaster" ) || TechniqueSet.Contains( "distfalloff" ));
+	public bool IsWater;
 	/// <summary>Fades as it is seen edge on, as the game's light shafts do.</summary>
 	public bool Falloff => TechniqueSet is not null && TechniqueSet.Contains( "falloff" );
 }

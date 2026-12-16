@@ -24,9 +24,13 @@ sealed class ModelShape
 
 public abstract partial class IWGameMount
 {
-	/// <summary>The scripts that declare destructibles: the multiplayer game's and the campaign's.</summary>
+	/// <summary>The scripts that declare destructibles: the multiplayer game's and the campaign's, which later share one.</summary>
 	readonly ConcurrentDictionary<bool, string> _destructibleScripts = new();
 	readonly ConcurrentDictionary<bool, Dictionary<string, DestructibleType>> _destructibles = new();
+	/// <summary>The model levels place each destructible as, where the script leaves that to them.</summary>
+	readonly ConcurrentDictionary<string, string> _destructibleModels = new( StringComparer.OrdinalIgnoreCase );
+	/// <summary>The televisions levels place to be broken, by model, and the destructible each is.</summary>
+	readonly ConcurrentDictionary<string, string> _screens = new( StringComparer.OrdinalIgnoreCase );
 	/// <summary>Things levels leave about that break, by model: the first of each that a level holds.</summary>
 	readonly ConcurrentDictionary<string, DynEntData> _breakables = new( StringComparer.OrdinalIgnoreCase );
 	readonly ConcurrentDictionary<string, ModelShape> _shapes = new( StringComparer.OrdinalIgnoreCase );
@@ -36,8 +40,8 @@ public abstract partial class IWGameMount
 	static readonly string[] BarrelModels = ["com_barrel_benzin", "com_barrel_benzin_dirt", "com_barrel_benzin_rust", "com_barrel_benzin_snow", "com_barrel_russian_fuel_rust", "com_barrel_russian_fuel_dirt"];
 	static readonly string[] TvModels = ["com_tv1", "com_tv2", "com_tv1_testpattern", "com_tv2_testpattern"];
 
-	/// <summary>Whether a model is a whole television. One that is already broken has its screen set in it by the level, to be broken by itself.</summary>
-	internal static bool IsTelevision( string model ) => TvModels.Contains( model, StringComparer.OrdinalIgnoreCase );
+	/// <summary>Whether a model is one of Call of Duty 4's televisions, whole; later ones are destructibles of the script's. One that is already broken has its screen set in it by the level, to be broken by itself.</summary>
+	internal bool IsTelevision( string model ) => Engine < 4 && TvModels.Contains( model, StringComparer.OrdinalIgnoreCase );
 
 	internal static string PropPath( string name ) => $"entities/destructibles/{SafeName( name )}.prefab";
 
@@ -46,6 +50,15 @@ public abstract partial class IWGameMount
 	{
 		if ( type == XAssetType.RawFile && name is not null && name.EndsWith( "_destructible_types.gsc", StringComparison.OrdinalIgnoreCase ) )
 			_destructibleScripts[name.StartsWith( "maps/mp/", StringComparison.OrdinalIgnoreCase )] = zone.ReadRawFile( name );
+		else if ( type == XAssetType.MapEnts && Engine >= 4 )
+		{
+			foreach ( var e in MapLoader.ParseEntities( zone.ReadMapEnts( address ) ) )
+				if ( e.GetValueOrDefault( "destructible_type" ) is { Length: > 0 } destructible && e.GetValueOrDefault( "model" ) is { Length: > 0 } model && model[0] != '*' )
+				{
+					_destructibleModels.TryAdd( destructible, model );
+					if ( destructible.StartsWith( "toy_tv_", StringComparison.OrdinalIgnoreCase ) || destructible.StartsWith( "toy_tubetv_", StringComparison.OrdinalIgnoreCase ) ) _screens.TryAdd( model, destructible );
+				}
+		}
 		else if ( type is XAssetType.ClipMap or XAssetType.ClipMapPvs )
 		{
 			foreach ( var ent in zone.ReadDynEnts( address ) )
@@ -54,11 +67,51 @@ public abstract partial class IWGameMount
 	}
 
 	internal Dictionary<string, DestructibleType> Destructibles( bool multiplayer ) => _destructibles.GetOrAdd( multiplayer,
-		mp => Scripts.ReadDestructibleTypes( _destructibleScripts.GetValueOrDefault( mp ) ) );
+		mp => Scripts.ReadDestructibleTypes( _destructibleScripts.GetValueOrDefault( mp ) ?? _destructibleScripts.GetValueOrDefault( !mp ), Engine < 4 ) );
 
 	/// <summary>A destructible by the name a level gives it, from the script of the game the level belongs to.</summary>
 	internal DestructibleType GetDestructible( string name, bool multiplayer ) =>
 		name is not null && Destructibles( multiplayer ).TryGetValue( name, out var type ) ? type : null;
+
+	/// <summary>
+	/// Levels also place things already broken (dead screens, burst fuse boxes, crushed filing cabinets) as plain scenery that
+	/// shows what a destructible breaks into. Here those are whole, and break, unless this is on.
+	/// </summary>
+	[ConVar( "mw2.brokenprops", ConVarFlags.Saved, Help = "Leave the props that the games' levels place already broken as they are (counts from the next time a level is loaded)" )]
+	public static bool KeepBroken { get; set; }
+
+	/// <summary>The destructible each broken model is what is left of, and the model that is whole.</summary>
+	volatile Dictionary<string, (string Type, string Model)> _mended;
+
+	/// <summary>
+	/// What a model of something broken was: the destructible that shows it once it has been hit, and what that looks like
+	/// before. Only the smaller things are mended; a burnt out car is part of how a level plays. A destructible may also go on to a
+	/// model with nothing wrong with it, such as a bin that has lost its lid, which the model's name tells.
+	/// </summary>
+	internal (string Type, string Model)? GetMended( string model )
+	{
+		if ( KeepBroken || string.IsNullOrEmpty( model ) ) return null;
+		if ( _mended is not { } mended )
+		{
+			mended = new( StringComparer.OrdinalIgnoreCase );
+			foreach ( var type in Destructibles( false ).Values.OrderBy( t => t.Name, StringComparer.OrdinalIgnoreCase ) )
+			{
+				if ( !type.Name.StartsWith( "toy_", StringComparison.OrdinalIgnoreCase ) || !_destructibleModels.TryGetValue( type.Name, out var whole ) || !Has( XAssetType.XModel, whole ) ) continue;
+				foreach ( var state in type.Parts[0].Skip( 1 ) )
+					if ( state.Model is { Length: > 0 } broken && !broken.Equals( whole, StringComparison.OrdinalIgnoreCase )
+						&& System.Text.RegularExpressions.Regex.IsMatch( broken, @"_(d|des|dest|destroyed|dam|dmg|broken)(_\d+)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase ) )
+						mended.TryAdd( broken, (type.Name, whole) );
+			}
+			_mended = mended;
+		}
+		return mended.TryGetValue( model, out var found ) ? found : null;
+	}
+
+	/// <summary>
+	/// The destructible a whole television is. The game's scenery never breaks, but a television that is scenery looks just
+	/// like the ones beside it that do, so here both do.
+	/// </summary>
+	internal string GetScreen( string model ) => model is not null && _screens.TryGetValue( model, out var type ) && GetDestructible( type, false ) is not null ? type : null;
 
 	internal DynEntData GetBreakable( string model ) => model is not null && _breakables.TryGetValue( model, out var data ) ? data : null;
 
@@ -127,7 +180,7 @@ public abstract partial class IWGameMount
 			foreach ( var type in Destructibles( multiplayer ).Values.OrderBy( t => t.Name, StringComparer.OrdinalIgnoreCase ) )
 			{
 				// the bus is only its windows to the script, which leaves its model to the level
-				var model = type.BaseModel ?? type.Name.Replace( "destructible", "destructable" );
+				var model = type.BaseModel ?? (Engine < 4 ? type.Name.Replace( "destructible", "destructable" ) : _destructibleModels.GetValueOrDefault( type.Name ));
 				if ( !Has( XAssetType.XModel, model ) || !seen.Add( type.Name ) ) continue;
 				// the low detail and heat-camera stand-ins are for levels seen from the air
 				if ( type.Name.Contains( "thermal" ) || type.Name.Contains( "lowres" ) ) continue;
@@ -137,7 +190,7 @@ public abstract partial class IWGameMount
 		foreach ( var model in BarrelModels )
 			if ( Has( XAssetType.XModel, model ) && Has( XAssetType.XModel, "com_barrel_piece" ) ) props.Add( (model, new PropLoader( PropKind.Barrel, model, model, false )) );
 		foreach ( var model in TvModels )
-			if ( Has( XAssetType.XModel, model ) ) props.Add( (model, new PropLoader( PropKind.Television, model, model, false )) );
+			if ( IsTelevision( model ) && Has( XAssetType.XModel, model ) ) props.Add( (model, new PropLoader( PropKind.Television, model, model, false )) );
 		foreach ( var model in _breakables.Keys.OrderBy( m => m, StringComparer.OrdinalIgnoreCase ) )
 			if ( Has( XAssetType.XModel, model ) ) props.Add( (model, new PropLoader( PropKind.Breakable, model, model, false )) );
 
@@ -151,7 +204,7 @@ public abstract partial class IWGameMount
 	/// <summary>A readable name for a model or script name: "vehicle_80s_sedan1_green" is "80s Sedan1 Green".</summary>
 	internal static string PropTitle( string name )
 	{
-		foreach ( var prefix in (string[])["vehicle_", "com_", "me_"] )
+		foreach ( var prefix in (string[])["vehicle_", "toy_", "com_", "me_"] )
 			if ( name.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) ) { name = name[prefix.Length..]; break; }
 		return string.Join( ' ', name.Split( '_', StringSplitOptions.RemoveEmptyEntries ).Select( w => char.ToUpperInvariant( w[0] ) + w[1..] ) );
 	}
@@ -209,7 +262,7 @@ static class IWProps
 			vehicle.ModelName = model;
 			vehicle.Multiplayer = multiplayer;
 			vehicle.Movable = movable;
-			if ( movable ) root.AddComponent<Rigidbody>().MassOverride = 1200;
+			if ( movable ) root.AddComponent<Rigidbody>().MassOverride = name.StartsWith( "toy_", StringComparison.OrdinalIgnoreCase ) ? 60 : 1200;
 			return;
 		}
 

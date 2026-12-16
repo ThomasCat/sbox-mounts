@@ -134,16 +134,19 @@ public sealed class IWNightVision : BasePostProcess<IWNightVision>
 		float light = Light, dark = 1 - light;
 		bool looking = Looking;
 		if ( !looking && dark <= 0 ) return;
-		_shader ??= Material.FromShader( "shaders/iw3/film.shader" );
+		_shader ??= Material.FromShader( "shaders/iw/film.shader" );
 		if ( _shader is null ) return;
 
 		// black is the game's: the grading runs toward nothing with all of its brightness taken off, and the glow's cutoff
 		// toward one, which nothing passes
 		var vision = looking && _night is not null ? _night : new VisionSettings();
 		Attributes.Set( "Desaturation", vision.Desaturation * light );
+		Attributes.Set( "DesaturationDark", vision.DesaturationDark * light );
+		Attributes.Set( "GlowTrue", _mount?.LightsTruly == true ? 1f : 0f );
 		Attributes.Set( "Contrast", vision.Contrast * light );
 		Attributes.Set( "Brightness", vision.Brightness * light - dark );
 		Attributes.Set( "DarkTint", vision.DarkTint * light );
+		Attributes.Set( "MediumTint", vision.MediumTint * light );
 		Attributes.Set( "LightTint", vision.LightTint * light );
 		Attributes.Set( "Film", 1f );
 		Attributes.Set( "GlowCutoff", vision.GlowCutoff * light + dark );
