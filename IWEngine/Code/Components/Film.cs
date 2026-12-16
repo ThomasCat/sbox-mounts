@@ -29,10 +29,17 @@ public sealed class IWFilm : BasePostProcess<IWFilm>
 	}
 
 	/// <summary>
-	/// The vision file a level starts with: the one of its name, but for the gunship's level, whose own is the thermal
-	/// picture of the gunship's camera. That is no way to see it on foot, so it starts with the game's plain one.
+	/// The vision file a level is seen through: the one of its name, but for two. The gunship's level has the thermal
+	/// picture of the gunship's camera, which is no way to see it on foot, so it has the game's plain one. The sniper's
+	/// escape has a strong glow that the game's scripts take away once the player leaves the hotel room it starts in, so
+	/// it has the one they change to for the rest of the level.
 	/// </summary>
-	internal static string LevelDefault( string level ) => string.Equals( level, "ac130", StringComparison.OrdinalIgnoreCase ) ? "default" : level;
+	internal static string LevelDefault( string level ) => level.ToLowerInvariant() switch
+	{
+		"ac130" => "default",
+		"sniperescape" => "sniperescape_outside",
+		_ => level,
+	};
 
 	/// <summary>The vision file of the level, used unless another is asked for.</summary>
 	[Property] public string LevelVision { get; set; }

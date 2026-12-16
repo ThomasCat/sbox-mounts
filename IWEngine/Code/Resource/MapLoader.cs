@@ -460,46 +460,70 @@ sealed class MapLoader( string zoneName, string worldName ) : SceneLoader<IWGame
 
 	/// <summary>
 	/// The level's reflection probes, each with the cube the game captured there. The game gives a surface its nearest
-	/// probe; here each covers a box reaching toward its neighbours. The first is the level's default.
+	/// probe; here each covers a box reaching toward its neighbours, and what no box reaches is shared out between them all.
+	/// The first is the level's default. The sky is never a stand-in for them: it is far brighter than any probe, and
+	/// whatever mirrored it in the gaps shone white.
 	/// </summary>
 	void BuildProbes( Zone zone, uint world )
 	{
 		var probes = zone.ReadProbes( world );
 		var parent = new GameObject( true, "reflection probes" );
 
-		// the sky, blurred as rough surfaces reflect it, wherever no probe of the level's reaches
-		var skyTexture = Texture.Load( Host.ResourcePath( IWGameMount.ProbePath( worldName, 0 ), ".vtex" ) );
-		if ( skyTexture is { IsError: false } )
+		void Add( string name, string path, Vector3 origin, BBox bounds, int priority )
 		{
-			var go = new GameObject( parent, true, "sky probe" );
-			var probe = go.AddComponent<EnvmapProbe>();
-			probe.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
-			probe.Texture = skyTexture;
-			probe.Bounds = new BBox( new Vector3( -200000 ), new Vector3( 200000 ) );
-			probe.Priority = -10;
-		}
-
-		for ( int i = 1; i < probes.Count; i++ )
-		{
-			var texture = Texture.Load( Host.ResourcePath( IWGameMount.ProbePath( worldName, i ), ".vtex" ) );
-			if ( texture is null || texture.IsError ) continue;
-
-			var origin = ModelBuild.ToVector( probes[i].Origin );
-			float nearest = 2048;
-			for ( int k = 1; k < probes.Count; k++ )
-				if ( k != i ) nearest = MathF.Min( nearest, origin.Distance( ModelBuild.ToVector( probes[k].Origin ) ) );
-
-			// far enough to meet its neighbours' boxes with room to blend into them
-			float reach = Math.Clamp( nearest * 1.25f, 192, 2048 );
-
-			var go = new GameObject( parent, true, $"probe {i}" );
+			var texture = Texture.Load( Host.ResourcePath( path, ".vtex" ) );
+			if ( texture is null || texture.IsError ) return;
+			var go = new GameObject( parent, true, name );
 			go.WorldPosition = origin;
 			var probe = go.AddComponent<EnvmapProbe>();
 			probe.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
 			probe.Texture = texture;
-			probe.Bounds = new BBox( new Vector3( -reach ), new Vector3( reach ) );
+			probe.Bounds = bounds;
+			probe.Priority = priority;
 			probe.Feathering = 0.6f;
 		}
+
+		var everywhere = new BBox( new Vector3( -200000 ), new Vector3( 200000 ) );
+		if ( probes.Count < 2 )
+		{
+			// the level has none of its own: all there is to reflect is its sky, blurred as rough surfaces show it
+			Add( "sky probe", IWGameMount.ProbePath( worldName, 0 ), Vector3.Zero, everywhere, -10 );
+			return;
+		}
+
+		var origins = probes.Select( p => ModelBuild.ToVector( p.Origin ) ).ToList();
+		for ( int i = 1; i < probes.Count; i++ )
+		{
+			float nearest = 2048;
+			for ( int k = 1; k < probes.Count; k++ )
+				if ( k != i ) nearest = MathF.Min( nearest, origins[i].Distance( origins[k] ) );
+
+			// far enough to meet its neighbours' boxes with room to blend into them
+			float reach = Math.Clamp( nearest * 1.25f, 192, 2048 );
+			Add( $"probe {i}", IWGameMount.ProbePath( worldName, i ), origins[i], new BBox( new Vector3( -reach ), new Vector3( reach ) ), 0 );
+		}
+
+		foreach ( var (i, box) in ShareOut( origins, [.. Enumerable.Range( 1, probes.Count - 1 )], everywhere ) )
+			Add( $"probe {i} beyond", IWGameMount.ProbePath( worldName, i ), origins[i], new BBox( box.Mins - origins[i], box.Maxs - origins[i] ), -10 );
+	}
+
+	/// <summary>
+	/// Divides a box of the world between the probes in it, half way between neighbours and always across the way they are
+	/// spread furthest, until each has a part to itself. Every place is then in one part, that of a probe near it.
+	/// </summary>
+	internal static IEnumerable<(int Probe, BBox Box)> ShareOut( List<Vector3> origins, List<int> among, BBox box )
+	{
+		if ( among.Count == 1 ) return [(among[0], box)];
+		float Along( int probe, int axis ) => origins[probe][axis];
+		int across = Enumerable.Range( 0, 3 ).MaxBy( axis => among.Max( p => Along( p, axis ) ) - among.Min( p => Along( p, axis ) ) );
+		among = [.. among.OrderBy( p => Along( p, across ) )];
+
+		// the widest gap between neighbours, so that those close together stay together the longest
+		int cut = Enumerable.Range( 1, among.Count - 1 ).MaxBy( i => Along( among[i], across ) - Along( among[i - 1], across ) );
+		float middle = (Along( among[cut - 1], across ) + Along( among[cut], across )) / 2;
+		Vector3 low = box.Maxs, high = box.Mins;
+		low[across] = high[across] = middle;
+		return [.. ShareOut( origins, among[..cut], new BBox( box.Mins, low ) ), .. ShareOut( origins, among[cut..], new BBox( high, box.Maxs ) )];
 	}
 
 	/// <summary>
