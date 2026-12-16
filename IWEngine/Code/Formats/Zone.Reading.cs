@@ -76,6 +76,14 @@ public abstract partial class Zone
 		}
 	}
 
+	/// <summary>What the game says in the player's language for a name of its own, or null.</summary>
+	public string Localized( string name )
+	{
+		foreach ( var (type, entry) in Loaded )
+			if ( type == XAssetType.Localize && string.Equals( AssetName( type, entry ), name, StringComparison.OrdinalIgnoreCase ) ) return LocalizedText( entry );
+		return null;
+	}
+
 	/// <summary>The text of a raw file, by name, or null.</summary>
 	public string ReadRawFile( string fileName )
 	{

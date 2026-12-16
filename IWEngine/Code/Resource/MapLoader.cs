@@ -101,6 +101,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		}
 		entities.RemoveAll( gone.Contains );
 		Mend( world, entities );
+		TakeMoving( world, clip, entities );
 		var worldspawn = entities.FirstOrDefault( e => e.GetValueOrDefault( "classname" ) == "worldspawn" ) ?? [];
 
 		// Brushes that entities own are stored about their entity's origin, and belong in the level only where the entity is
@@ -147,6 +148,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 
 		new GameObject( true, "collision rules" ).AddComponent<IWMapCollision>();
 		BuildCollision( clip, world, brushModels, BuildGlass( zone ) );
+		BuildMovingCollision( clip );
 		BuildStaticModels( world );
 		BuildLighting( zone, world, worldspawn );
 		BuildLights( zone );
@@ -174,6 +176,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		nav.IsEnabled = true;
 		BuildLater( zone, entities, worldspawn );
 		BuildEntities( entities );
+		BuildCourse( zone, entities );
 		BuildLooseObjects( zone );
 	}
 
@@ -301,6 +304,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 
 		var go = new GameObject( true, "world" ) { IsStatic = true };
 		go.AddComponent<ModelRenderer>().Model = Keep( builder.Create() );
+		BuildMoving( Baked );
 	}
 
 	/// <summary>Hulls and triangles that stop the same things and are made of the same thing.</summary>

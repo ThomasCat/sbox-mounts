@@ -489,6 +489,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 	void FlashSoldiers( ThrowData thrown, Vector3 origin )
 	{
 		if ( thrown.Blast != BlastKind.Flashbang ) return;
+		IW3.Cod4Course.Flashed( Scene, origin );
 		foreach ( var soldier in Scene.GetSystem<IWBattle>()?.Soldiers.ToList() ?? [] )
 		{
 			if ( !soldier.IsValid() || soldier.GameObject == Thrower ) continue;
