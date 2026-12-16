@@ -1,14 +1,14 @@
 namespace IWEngine.IW4;
 
 /// <summary>
-/// The bag multiplayer's scavengers find: it fills the weapon in the hands of whoever walks into it, by what the game's own
-/// script gives for that weapon (_weapons.gsc, handleScavengerBagPickup). Only this game's weapons take from it: with any
-/// other out, or one that is full, it stays where it is until that changes.
+/// The bag multiplayer's scavengers find: it fills every weapon carried by whoever walks into it, each by what the game's
+/// own script gives for it (_weapons.gsc, handleScavengerBagPickup). Only this game's weapons take from it: for someone
+/// with none, or whose are all full, it stays where it is until that changes.
 /// </summary>
 [Title( "Modern Warfare 2 Scavenger Pack" ), Category( "Modern Warfare 2" ), Icon( "backpack" )]
 public sealed class Mw2ScavengerPack : Component, Component.ICollisionListener, Component.ITriggerListener
 {
-	// those standing by it, who may yet take out something it can fill
+	// those standing by it, who may yet have something it can fill
 	readonly HashSet<GameObject> _near = [];
 	TimeUntil _nextLook;
 
@@ -35,7 +35,9 @@ public sealed class Mw2ScavengerPack : Component, Component.ICollisionListener, 
 	void Offer( GameObject player )
 	{
 		if ( !Networking.IsHost || GameObject.IsDestroyed || !player.IsValid() || player.GetComponent<PlayerController>() is null ) return;
-		if ( player.GetComponentInChildren<BaseInventoryComponent>()?.ActiveItem is not IWWeapon held || !held.Scavenge() ) return;
+		if ( player.GetComponentInChildren<BaseInventoryComponent>() is not { } inventory ) return;
+		// every one of them has its share, in the hands or not
+		if ( inventory.Items.OfType<IWWeapon>().ToList().Count( w => w.Scavenge() ) == 0 ) return;
 		Taken( player );
 		GameObject.Destroy();
 	}
