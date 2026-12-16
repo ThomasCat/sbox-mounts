@@ -35,6 +35,22 @@ struct PixelInput
 // polygon offset, by its level
 float g_flDepthOffset < Default( 0 ); >;
 
+// whether it is cloth on a pole that stirs in the wind: the game's flag shaders, whose sums these are
+float g_flFlag < Default( 0 ); >;
+
+// how far a point of a flag is blown along its normal, and how the normal tips along its tangents. The flag's vertex
+// alpha says how freely a point moves: not at all at the pole.
+float3 Blown( float2 uv, float loose )
+{
+	float a = 1 - uv.x, b = 1 - uv.y;
+	float3 turn = g_flTime * float3( 5.6548667, 9.42477798, 7.53982258 )
+		+ a * float3( 3.62305188, 8.25030613, 19.577713 ) + b * float3( 0.25334847, -1.45475161, 5.24583244 );
+	float3 s, c;
+	sincos( turn, s, c );
+	return loose * float3( dot( s, float3( 7.5, 3, 1.7 ) ),
+		0.025 * dot( c, float3( 27.1728897, 24.7509193, 33.2821121 ) ), 0.025 * dot( c, float3( 1.90011346, -4.36425447, 8.91791534 ) ) );
+}
+
 [shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
 	PixelInput i = ProcessVertex( v );
@@ -42,6 +58,14 @@ float g_flDepthOffset < Default( 0 ); >;
 	i.vColor = v.vColor;
 	// the second set of coordinates places the surface in the level's baked light
 	i.vTextureCoords.zw = v.vTexCoord2;
+	if ( g_flFlag > 0.5 )
+	{
+		float3 blown = Blown( v.vTexCoord, v.vColor.a );
+		i.vPositionWs += i.vNormalWs * blown.x;
+		i.vNormalWs = normalize( i.vNormalWs + i.vTangentUWs * blown.y + i.vTangentVWs * blown.z );
+		i.vPositionPs = Position3WsToPs( i.vPositionWs );
+		i.vColor.a = 1;
+	}
 	i = FinalizeVertex( i );
 	// nearer is the larger depth here
 	i.vPositionPs.z *= 1 + g_flDepthOffset * 0.002;

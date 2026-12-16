@@ -98,6 +98,7 @@ public abstract partial class IWGameMount
 		if ( data.TwoSided ) material.SetFeature( "F_RENDER_BACKFACES", 1 );
 		if ( data.DepthOffset > 0 ) material.Set( "g_flDepthOffset", (float)data.DepthOffset );
 		if ( data.Scroll is { } scroll ) material.Set( "g_vScroll", new Vector3( scroll[0], scroll[1], scroll[2] ) );
+		if ( data.IsFlag ) material.Set( "g_flFlag", 1f );
 		if ( data.Unlit ) material.Set( "g_flUnlit", 1f );
 		if ( data.GlowFace is { } face && data.GlowEdge is { } edge )
 		{
@@ -427,7 +428,8 @@ static class ModelBuild
 				mesh.CreateVertexBuffer( plain.Count, plain );
 			}
 			mesh.CreateIndexBuffer( indices.Count, indices );
-			mesh.Bounds = bounds;
+			// a flag is blown up to twelve units either way
+			mesh.Bounds = info is { IsFlag: true } ? bounds.Grow( 12 ) : bounds;
 			if ( lod >= 0 ) builder.AddMesh( mesh, lod );
 			else builder.AddMesh( mesh );
 			meshes++;

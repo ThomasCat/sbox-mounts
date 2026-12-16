@@ -93,6 +93,8 @@ public sealed class MaterialData
 	/// <summary>Tool surfaces that only cast shadows or seal the level, which the game never draws.</summary>
 	public bool IsHidden => NoPicture || TechniqueSet is not null && (TechniqueSet.Contains( "wc_tools" ) || TechniqueSet.Contains( "shadowcaster" ) || TechniqueSet.Contains( "distfalloff" ));
 	public bool IsWater;
+	/// <summary>A flag, which the game's shader waves in the wind.</summary>
+	public bool IsFlag => TechniqueSet is not null && TechniqueSet.Contains( "_flag" );
 	/// <summary>Foam, which keeps some light of its own in the dark.</summary>
 	public bool WhiteWater;
 	/// <summary>Fades as it is seen edge on, as the game's light shafts do.</summary>
