@@ -1,0 +1,188 @@
+using IW4.Formats;
+
+namespace IW4;
+
+/// <summary>
+/// The sounds of a level: the track that plays all over it, the gusts and far off gunfire heard now and then, and the
+/// wires, leaves and fires that sound where they are.
+/// </summary>
+[Title( "Modern Warfare 2 Ambience" ), Category( "Modern Warfare 2" ), Icon( "surround_sound" )]
+public sealed class Mw2Ambience : Component
+{
+	/// <summary>The level's zone.</summary>
+	[Property] public string Map { get; set; }
+	/// <summary>How loud it all is, against the game's own.</summary>
+	[Property, Range( 0, 2 )] public float Volume { get; set; } = 1;
+
+	sealed class Emitter
+	{
+		public Vector3 Position;
+		public SoundAliasData Sound;
+		public SoundHandle Handle;
+		/// <summary>Started from its beginning, and to be moved to somewhere along it.</summary>
+		public bool Unplaced;
+	}
+
+	Mw2Mount _mount;
+	AmbienceData _ambience;
+	SoundHandle _track, _event;
+	readonly List<Emitter> _emitters = [];
+	string _lastEvent;
+	TimeUntil _nextEvent, _nextCheck;
+	float _volume;
+
+	protected override void OnStart()
+	{
+		if ( Application.IsDedicatedServer || string.IsNullOrEmpty( Map ) || Mw2Weapon.ContentMount is not { } mount ) return;
+		_mount = mount;
+		_ambience = mount.Ambience( Map );
+		foreach ( var place in mount.PlacedEffects( Map ) )
+		{
+			if ( mount.PickAlias( place.Sound, Map ) is not { } sound ) continue;
+			_emitters.Add( new Emitter { Position = new Vector3( place.Origin.X, place.Origin.Y, place.Origin.Z ), Sound = sound } );
+		}
+		StartTrack();
+		WaitForEvent();
+	}
+
+	void StartTrack()
+	{
+		_volume = Volume;
+		// the game fades a level's track in over two seconds
+		_track = Everywhere( _mount.PlayAlias( _mount.PickAlias( _ambience.Track, Map ), Volume, 2 ) );
+	}
+
+	/// <summary>Makes a sound one that is heard the same wherever the listener is.</summary>
+	static SoundHandle Everywhere( SoundHandle handle )
+	{
+		if ( handle is null ) return null;
+		handle.ListenLocal = true;
+		handle.SpacialBlend = 0;
+		handle.DistanceAttenuation = false;
+		Plain( handle );
+		return handle;
+	}
+
+	/// <summary>Has a sound heard the same wherever the listener is.</summary>
+	internal static SoundHandle InHead( SoundHandle handle )
+	{
+		if ( handle is null ) return null;
+		handle.SpacialBlend = 0;
+		handle.DistanceAttenuation = false;
+		Plain( handle );
+		return handle;
+	}
+
+	// the game neither muffles a sound behind a wall nor with distance, and nothing coming closer sounds higher in it
+	static void Plain( SoundHandle handle )
+	{
+		handle.DopplerScale = 0;
+		handle.OcclusionEnabled = false;
+		handle.ReverbEnabled = false;
+		handle.AirAbsorption = false;
+	}
+
+	void WaitForEvent() => _nextEvent = Game.Random.Float( _ambience.MinDelay, _ambience.MaxDelay );
+
+	protected override void OnUpdate()
+	{
+		if ( _mount is null ) return;
+		if ( _volume != Volume )
+		{
+			StopAll( 0 );
+			StartTrack();
+		}
+
+		if ( _ambience.Events.Count > 0 )
+		{
+			// the wait for the next is counted from the end of the last
+			if ( _event is { IsPlaying: true } ) WaitForEvent();
+			else if ( _nextEvent )
+			{
+				_event = Everywhere( _mount.PlayAlias( _mount.PickAlias( PickEvent(), Map ), Volume ) );
+				WaitForEvent();
+			}
+		}
+
+		if ( !_nextCheck ) return;
+		_nextCheck = 0.2f;
+		var listener = Sound.Listener.Position;
+		foreach ( var emitter in _emitters )
+		{
+			// only what is near enough to hear is played
+			float away = emitter.Position.Distance( listener ), reach = emitter.Sound.MaxDistance;
+			bool playing = emitter.Handle is { IsPlaying: true };
+			if ( playing && away > reach * 1.1f + 50 )
+			{
+				emitter.Handle.Stop( 0.1f );
+				emitter.Handle = null;
+			}
+			else if ( !playing && away < reach )
+			{
+				emitter.Handle = _mount.PlayAlias( emitter.Sound, Volume, 0.2f );
+				if ( emitter.Handle is not { } handle ) { emitter.Sound.MaxDistance = 0; continue; }
+				Place( handle, emitter.Sound, emitter.Position );
+				emitter.Unplaced = emitter.Sound.Loops;
+			}
+
+			// two of a kind side by side should not keep time with each other; how long a sound is is known once it has loaded
+			if ( emitter.Unplaced && emitter.Handle is { IsValid: true, SoundFile: { IsLoaded: true } file } started )
+			{
+				emitter.Unplaced = false;
+				if ( file.Duration > 0 ) started.Time = Game.Random.Float( 0, file.Duration * 0.95f );
+			}
+		}
+	}
+
+	/// <summary>Puts a sound somewhere in the level, heard as far off as its alias says.</summary>
+	internal static SoundHandle Place( SoundHandle handle, SoundAliasData sound, Vector3 position )
+	{
+		if ( handle is null ) return null;
+		handle.Position = position;
+		handle.Distance = sound.MaxDistance;
+		// the game's fade: full to the near distance, then in a straight line to nothing at the far one
+		handle.Falloff = Fade( sound.MinDistance / MathF.Max( sound.MaxDistance, 1 ) );
+		Plain( handle );
+		return handle;
+	}
+
+	static Curve Fade( float near )
+	{
+		near = near.Clamp( 0.001f, 0.99f );
+		float slope = 1 / (1 - near);
+		return new Curve( new Curve.Frame( 0, 1, 0, 0 ) { Mode = Curve.HandleMode.Linear }, new Curve.Frame( near, 1, 0, -slope ) { Mode = Curve.HandleMode.Linear }, new Curve.Frame( 1, 0, slope, 0 ) { Mode = Curve.HandleMode.Linear } );
+	}
+
+	/// <summary>The next of the sounds heard now and then, by how likely each is, and not the last one again.</summary>
+	string PickEvent()
+	{
+		var choices = _ambience.Events.Where( e => e.Alias != _lastEvent ).ToList();
+		if ( choices.Count == 0 ) choices = _ambience.Events;
+		float at = Game.Random.Float( 0, choices.Sum( e => e.Weight ) );
+		foreach ( var (alias, weight) in choices )
+		{
+			_lastEvent = alias;
+			if ( (at -= weight) <= 0 ) break;
+		}
+		return _lastEvent;
+	}
+
+	void StopAll( float fade )
+	{
+		_track?.Stop( fade );
+		_event?.Stop( fade );
+		foreach ( var emitter in _emitters )
+		{
+			emitter.Handle?.Stop( fade );
+			emitter.Handle = null;
+		}
+		_track = _event = null;
+	}
+
+	protected override void OnDisabled() => StopAll( 0.2f );
+
+	protected override void OnEnabled()
+	{
+		if ( _mount is not null ) StartTrack();
+	}
+}
