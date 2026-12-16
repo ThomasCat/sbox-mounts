@@ -62,8 +62,13 @@ SurfaceMaps ReadMaps( float2 uv )
 	{
 		float4 packed = g_tNormal.Sample( g_sWrap, uv );
 		maps.Bump = float2( packed.a * 4.08 - 2.08, packed.g * 4.0645 - 2.0645 );
-		maps.NormalTs = normalize( float3( maps.Bump, 1 ) );
 	}
+	if ( g_vDetailScale.x > 0 )
+	{
+		float4 packed = g_tDetail.Sample( g_sWrap, uv * g_vDetailScale );
+		maps.Bump += float2( packed.a * 4.08 - 2.08, packed.g * 4.0645 - 2.0645 );
+	}
+	maps.NormalTs = normalize( float3( maps.Bump, 1 ) );
 
 	// specular maps hold the reflected colour, with gloss in alpha
 	// The game's highlight is sharp to the power 2^(9.4 gloss) + 7; nothing it draws is metal, its specular map only

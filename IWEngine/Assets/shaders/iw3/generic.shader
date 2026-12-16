@@ -89,39 +89,11 @@ float g_flReflex < Default( 0 ); >;
 float3 g_vTint < Default3( 1, 1, 1 ); >;
 float g_flRoughness < Default( 0.9 ); >;
 
-// water: x is on, y the wave height, z the wind's speed, w gravity; then the wind's direction, and how much of its
-// surroundings it mirrors when seen straight on and edge on, with the power the angle is raised to between them
-float4 g_vWater < Default4( 0, 0.06, 76, 800 ); >;
-float2 g_vWaterWind < Default2( 1, 0 ); >;
-float3 g_vWaterMirror < Default3( 0.5, 0.9, 1 ); >;
-
 #endif
 
 #include "surface.hlsl"
 
 #if ( PROGRAM == VFX_PROGRAM_PS )
-
-// The slope of a sea built out of waves of doubling length that fan out around the wind, each moving at the speed deep
-// water gives its length.
-float2 WaterSlope( float2 position, float time )
-{
-	float2 slope = float2( 0, 0 );
-	float wavelength = 28;
-	float angle = 0;
-	for ( int n = 0; n < 7; n++ )
-	{
-		float turn = angle + atan2( g_vWaterWind.y, g_vWaterWind.x );
-		float2 direction = float2( cos( turn ), sin( turn ) );
-		float k = 6.2831853 / wavelength;
-		float speed = sqrt( g_vWater.w * k );
-		// longer waves stand taller, and a stronger wind raises all of them
-		float height = g_vWater.y * wavelength * 0.11;
-		slope += direction * k * height * cos( dot( direction, position ) * k - time * speed + n * 1.7 );
-		wavelength *= 1.83;
-		angle = sin( ( n + 1 ) * 2.4 ) * 1.2;
-	}
-	return slope;
-}
 
 /// <summary>A surface's linear colour with what it mirrors, stored, added to it.</summary>
 float3 Mirroring( float3 color, float3 mirrored, float opacity )
@@ -192,56 +164,15 @@ float3 Surroundings( float3 world, float4 screen, float3 R, float level )
 	float roughness = maps.Roughness;
 	float4 specularStored = maps.Specular;
 
-	float metalness = 0;
-	float3 water = float3( 0, 0, 0 );
 	Material m = Material::Init();
 	m.Albedo = color.rgb * g_vTint;
 	m.Normal = TransformNormal( normalTs, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
-	if ( g_vWater.x > 0.5 )
-	{
-		float3 toEye = normalize( -i.vPositionWithOffsetWs.xyz );
-		float3 position = i.vPositionWithOffsetWs.xyz + g_vCameraPositionWs;
-		float2 slope = WaterSlope( position.xy, g_flTime );
-
-		// waves too far off to tell apart flatten out and blur rather than shimmer
-		float near = saturate( 900 / max( length( i.vPositionWithOffsetWs.xyz ), 1 ) );
-		slope *= near;
-		m.Normal = normalize( float3( -slope, 1 ) );
-
-		if ( g_flHasProbe > 0.5 && !DrawingDepth() )
-		{
-			// The game's water, in stored colour: its own colour, darker where the waves lean, giving way by a fresnel
-			// term to the probe's reflection (made four times as bright) and a tight glint of the sun.
-			float3 N = m.Normal;
-			float3 V = -toEye;
-			float VdotN = dot( V, N );
-			float3 R = V - 2 * VdotN * N;
-			float4 probe = g_tProbe.SampleLevel( g_sCube, float3( R.xy, abs( R.z ) ), 0 );
-			float3 reflection = saturate( probe.rgb * probe.a * 4 );
-			float fresnel = saturate( lerp( g_vWaterMirror.x, g_vWaterMirror.y, pow( abs( 1 - abs( VdotN ) ), g_vWaterMirror.z ) ) );
-			float glint = pow( abs( fresnel * max( dot( R, g_vSunDirection ) + 0.0008, 0 ) ), 64 );
-			float3 stored = lerp( g_vTint * N.z, reflection, fresnel ) + glint * g_vSunColor * g_vEnvMapParms.w;
-			return float4( Fogged( position, i.vPositionSs.xy, ToLinear( stored ) ), 1 );
-		}
-
-		// water is a mirror of the strength its material gives, over a little of its own colour
-		float facing = saturate( dot( m.Normal, toEye ) );
-		float mirror = lerp( g_vWaterMirror.x, g_vWaterMirror.y, pow( 1 - facing, max( g_vWaterMirror.z, 0.01 ) ) );
-		// the game's strength is in stored colour, like its lights
-		mirror = pow( saturate( mirror ), 2.2 );
-		// a third of that again: the engine's glint off a mirror is far stronger than the game's
-		mirror *= 0.35;
-		m.Albedo = float3( mirror, mirror, mirror );
-		water = pow( g_vTint, 2.2 ) * 0.04 * ( 1 - mirror );
-		roughness = lerp( 0.16, 0.08, near );
-		metalness = 1;
-	}
 	m.Roughness = roughness;
-	m.Metalness = metalness;
+	m.Metalness = 0;
 	m.AmbientOcclusion = 1;
 	m.TintMask = 1;
 	m.Opacity = 1;
-	m.Emission = water;
+	m.Emission = float3( 0, 0, 0 );
 	#if S_TRANSLUCENT
 		// The game's unlit decals blend straight onto what is behind them, with no light of their own: a multiplying one
 		// darkens it by its colour, an adding one brightens it. Drawn through the engine's lighting they caught its

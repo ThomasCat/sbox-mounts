@@ -90,23 +90,9 @@ public abstract partial class IWGameMount
 		var data = GetMaterialData( name );
 		if ( data is null ) return null;
 
-		var material = Material.Create( path, level && !data.IsWater && !data.Unlit && !data.Reflex ? LevelShader : Shader );
-		if ( data.IsWater )
-		{
-			// water's colour map is a placeholder; the game draws it from a simulated height field, which the shader
-			// stands in for with waves of its own built from the same settings
-			var tint = data.WaterColor ?? [0.4f, 0.4f, 0.5f];
-			var waves = data.WaterWaves ?? [0.06f, 76, 800];
-			var wind = data.WaterWind ?? [1, 0];
-			var mirror = data.WaterMirror ?? [0.5f, 0.9f, 1];
-			material.Set( "g_tColor", Texture.White );
-			material.Set( "g_vTint", new Vector3( tint[0], tint[1], tint[2] ) );
-			material.Set( "g_vWater", new Vector4( 1, waves[0], waves[1], waves[2] > 0 ? waves[2] : 800 ) );
-			material.Set( "g_vWaterWind", new Vector2( wind[0], wind[1] ) );
-			material.Set( "g_vWaterMirror", new Vector3( mirror[0], mirror[1], mirror[2] ) );
-			return material;
-		}
+		if ( data.IsWater ) return CreateWater( data, path );
 
+		var material = Material.Create( path, level && !data.Unlit && !data.Reflex ? LevelShader : Shader );
 		if ( data.AlphaTest ) material.SetFeature( "F_ALPHA_TEST", 1 );
 		else if ( data.Blend ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		if ( data.TwoSided ) material.SetFeature( "F_RENDER_BACKFACES", 1 );
@@ -136,6 +122,12 @@ public abstract partial class IWGameMount
 			material.Set( "g_tNormal", normal );
 			material.Set( "g_flHasNormal", 1f );
 		}
+		if ( data.DetailScale is { } detail && LoadImage( data.DetailMap ) is { } fine )
+		{
+			material.Set( "g_tDetail", fine );
+			material.Set( "g_vDetailScale", new Vector2( detail[0], detail[1] ) );
+		}
+		if ( data.WhiteWater ) material.Set( "g_flWhiteWater", 1f );
 		if ( LoadImage( data.SpecularMap ) is { } specular )
 		{
 			material.Set( "g_tSpecular", specular );
@@ -146,6 +138,25 @@ public abstract partial class IWGameMount
 				material.Set( "g_flMirror", 1f );
 			}
 		}
+		return material;
+	}
+
+	/// <summary>Water, which has no picture: its look is all in its colour, what it mirrors, and the waves the game simulates on it.</summary>
+	Material CreateWater( MaterialData data, string path )
+	{
+		var material = Material.Create( path, "shaders/iw/water.shader" );
+		// a blended one can be seen into, as far as the level's vertices let it
+		if ( data.Blend ) material.SetFeature( "F_TRANSLUCENT", 1 );
+		if ( data.TwoSided ) material.SetFeature( "F_RENDER_BACKFACES", 1 );
+		material.Set( "g_flStored", LightsTruly ? 0f : 1f );
+		if ( data.WaterColor is { } color ) material.Set( "g_vWaterColor", new Vector3( color[0], color[1], color[2] ) );
+		if ( data.EnvMapParms is { } env ) material.Set( "g_vEnvMapParms", new Vector4( env[0], env[1], env[2], env[3] ) );
+		if ( Waves.For( path, data.Waves ) is { } waves )
+		{
+			material.Set( "g_tWaves", waves.Texture );
+			material.Set( "g_vWavesSize", waves.Shape );
+		}
+		else material.Set( "g_tWaves", Waves.Flat );
 		return material;
 	}
 }

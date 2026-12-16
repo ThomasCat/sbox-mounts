@@ -316,6 +316,23 @@ public abstract partial class Zone
 		return block.AsSpan( (int)offset, len );
 	}
 
+	/// <summary>The waves of a water material, whose two parts of a height are each so many bytes apart. Null where they are not whole.</summary>
+	protected WaveData ReadWaves( int size, int across, uint real, uint imaginary, uint step, uint speed )
+	{
+		int count = size * across;
+		if ( size != across || size is < 4 or > 256 || !System.Numerics.BitOperations.IsPow2( size ) ) return null;
+		if ( !IsValid( real, (int)step * count ) || !IsValid( imaginary, 4 ) || !IsValid( imaginary + step * (uint)(count - 1), 4 ) || !IsValid( speed, 4 * count ) ) return null;
+
+		var waves = new WaveData { Size = size, Real = new float[count], Imaginary = new float[count], Speed = new float[count] };
+		for ( uint i = 0; i < count; i++ )
+		{
+			waves.Real[i] = F32( real + i * step );
+			waves.Imaginary[i] = F32( imaginary + i * step );
+			waves.Speed[i] = F32( speed + i * 4 );
+		}
+		return waves;
+	}
+
 	public byte U8( uint addr ) => Span( addr, 1 )[0];
 	public ushort U16( uint addr ) => BinaryPrimitives.ReadUInt16LittleEndian( Span( addr, 2 ) );
 	public short I16( uint addr ) => BinaryPrimitives.ReadInt16LittleEndian( Span( addr, 2 ) );

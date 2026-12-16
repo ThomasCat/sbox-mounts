@@ -119,6 +119,11 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 			var origin = brushModels[surface.BrushModel];
 			for ( int i = 0; i < surface.Positions.Length; i++ ) surface.Positions[i] += origin[i % 3];
 		}
+		// What can be seen through is drawn in the order it is in here, and nothing but that says what lies on what. The game
+		// goes by its materials: first what stains a river bed, then the river, then the leaves on it.
+		var layers = world.Surfaces.OrderBy( s => Host.GetMaterialData( s.Material ) is { } data ? data.Order * 2 + (data.IsWater ? 0 : 1) : 0 ).ToList();
+		world.Surfaces.Clear();
+		world.Surfaces.AddRange( layers );
 		Host.ReadImagesAhead( Materials( world, entities ) );
 		try { BuildObjects( zone, address, world, clip, entities, brushModels, worldspawn ); }
 		finally { Host.StopReadingAhead(); }
@@ -268,7 +273,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 				}
 				// a surface's baked shadow is of one light: the sun, a lamp, or none at all
 				var lamp = lamps.GetValueOrDefault( main );
-				material.Set( "g_vSunColor", water || lamp?.Kind == LightKind.Sun ? sun : Vector3.Zero );
+				material.Set( "g_vSunColor", lamp?.Kind == LightKind.Sun ? sun : Vector3.Zero );
 				if ( !water && lamp is { Kind: LightKind.Spot or LightKind.Omni, Radius: > 0 } )
 				{
 					material.Set( "g_vLamp", new Vector4( ModelBuild.ToVector( lamp.Origin ), 1 / lamp.Radius ) );
@@ -282,7 +287,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 					material.Set( "g_tLampFalloff", LightFalloff( lamp.Definition ) ?? Texture.White );
 				}
 				material.Set( "g_vSunDirection", new Vector3( world.SunDirection[0], world.SunDirection[1], world.SunDirection[2] ).Normal );
-				if ( water || !Host.LightsTruly ) material.Set( "g_vEnvMapParms", Host.Mirror( data ) );
+				if ( !water && !Host.LightsTruly ) material.Set( "g_vEnvMapParms", Host.Mirror( data ) );
 				if ( Probe( probe ) is { } cube )
 				{
 					material.Set( "g_tProbe", cube );

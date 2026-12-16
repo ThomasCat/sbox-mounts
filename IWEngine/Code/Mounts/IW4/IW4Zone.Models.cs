@@ -306,21 +306,22 @@ sealed partial class IW4Zone
 				var image = NameOf( XAssetType.Image, U32( texture + 8 ) );
 				if ( string.IsNullOrEmpty( image ) ) continue;
 				if ( semantic == 2 ) data.ColorMap ??= image;
+				// the first letter of a texture's name tells the detail map from the normal map
+				else if ( semantic == 5 && U8( texture + 4 ) == 'd' ) data.DetailMap ??= image;
 				else if ( semantic == 5 ) data.NormalMap ??= image;
 				else if ( semantic == 8 ) data.SpecularMap ??= image;
 				else if ( semantic == 0 ) plain ??= image;
 			}
 		}
 
-		// water keeps the settings of its waves (0x60: gravity at +0x30, wind speed, wind direction, height) in place of an
-		// image, and its colour and mirroring among the material's constants (32 bytes: a name at +4, four values at +16)
+		// water keeps its waves (0x60: the two halves of the waves' heights at +8 and +0x10, their speeds at +0x18, how many each way at +0x20) in place of
+		// an image, and its colour and mirroring among the material's constants (32 bytes: a name at +4, four values at +16)
 		for ( uint i = 0; i < textureCount && IsValid( textures, 16 * textureCount ); i++ )
 		{
 			if ( U8( textures + i * 16 + 7 ) != 11 ) continue;
 			uint water = U32( textures + i * 16 + 8 );
-			if ( !IsValid( water, 0x60 ) ) continue;
-			data.WaterWaves = [F32( water + 0x40 ), F32( water + 0x34 ), F32( water + 0x30 )];
-			data.WaterWind = [F32( water + 0x38 ), F32( water + 0x3C )];
+			if ( IsValid( water, 0x60 ) )
+				data.Waves = ReadWaves( I32( water + 0x20 ), I32( water + 0x24 ), U32( water + 8 ), U32( water + 0x10 ), 4, U32( water + 0x18 ) );
 		}
 		int constantCount = U8( material + 0x51 );
 		uint constants = U32( material + 0x68 );
@@ -331,6 +332,7 @@ sealed partial class IW4Zone
 			float[] value = [F32( constant + 16 ), F32( constant + 20 ), F32( constant + 24 ), F32( constant + 28 )];
 			if ( name == "envMapParms" ) data.EnvMapParms = value;
 			if ( name == "uvAnimParms" ) data.Scroll = value;
+			if ( name == "detailScale" ) data.DetailScale = value;
 			if ( name == "featherParms" ) data.Feather = value[1];
 			// names are cut to twelve characters: falloffBeginColor, falloffEndColor
 			if ( name == "falloffParms" ) data.FalloffParms = value;
@@ -340,7 +342,6 @@ sealed partial class IW4Zone
 			if ( name == "colorObjMax" ) data.GlowEdge = value;
 			if ( name == "colorTint" ) data.Tint = value;
 			else if ( name == "waterColor" ) data.WaterColor = value;
-			else if ( name == "envMapParms" && data.WaterWaves is not null ) data.WaterMirror = value;
 		}
 
 		// 2D materials, such as icons, hold their one image as a plain texture
@@ -349,6 +350,8 @@ sealed partial class IW4Zone
 		data.IsWater = data.TechniqueSet?.Contains( "c_water" ) == true;
 		// heat haze and rippled glass have none
 		data.NoPicture = data.ColorMap is null && (string.IsNullOrEmpty( data.TechniqueSet ) || data.TechniqueSet.Contains( "distortion" ));
+
+		data.Order = U8( material + 9 );
 
 		// render state of the unlit technique, or failing that the lit one or the first the material has
 		int stateCount = U8( material + 0x52 );
@@ -390,6 +393,7 @@ sealed partial class IW4Zone
 		// lit technique sets name how they blend: b0 layers the surface over what is under it by its vertex alpha, as
 		// terrain does to fade one ground into another, whatever the unlit technique read above says
 		var set = data.TechniqueSet?.TrimStart( ',' ) ?? "";
+		data.WhiteWater = set.Contains( "o0" );
 		data.Unlit = set.Contains( "unlit" ) || set.Contains( "effect" ) || set.Contains( "reflexsight" );
 		if ( set.Contains( "reflexsight" ) )
 		{

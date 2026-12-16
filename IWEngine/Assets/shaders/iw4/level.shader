@@ -107,8 +107,13 @@ float4 g_vLampCone < Default4( 0, 0, 1, 0 ); >;
 Texture2D g_tLampFalloff < SrgbRead( false ); >;
 float4 g_vEnvMapParms < Default4( 0, 0, 1, 0 ); >;
 float g_flHasNormal < Default( 0 ); >;
+// a second, finer normal map over the first, and how many times over it repeats
+Texture2D g_tDetail < SrgbRead( false ); >;
+float2 g_vDetailScale < Default2( 0, 0 ); >;
 float g_flHasSpecular < Default( 0 ); >;
 float g_flBlendMode < Default( 0 ); >;
+// foam, which keeps some light of its own where little falls on it
+float g_flWhiteWater < Default( 0 ); >;
 float3 g_vTint < Default3( 1, 1, 1 ); >;
 float g_flRoughness < Default( 0.9 ); >;
 
@@ -316,6 +321,11 @@ void KeepNoReflections()
 	float3 world = i.vPositionWithOffsetWs.xyz + g_vCameraPositionWs;
 	float3 lit = LevelLight( albedo, specularStored, bump, world, N, V, i.vTextureCoords.zw, shine, opacity, max( shown, shine ) );
 	lit += albedo * albedo * FxLights( world, N );
+	if ( g_flWhiteWater > 0.5 )
+	{
+		float lightness = saturate( dot( lit * opacity, float3( 0.299, 0.587, 0.114 ) ) );
+		lit += ( 1 - lightness ) * albedo * albedo * float3( 0.32, 0.32, 0.4 );
+	}
 	KeepNoReflections();
 	return float4( Fog::Apply( world, i.vPositionSs.xy, lit + max( m.Emission - emission, 0 ) ), opacity );
 }

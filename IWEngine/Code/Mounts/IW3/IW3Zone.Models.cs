@@ -291,15 +291,14 @@ sealed partial class IW3Zone
 			}
 		}
 
-		// water keeps the settings of its waves (0x44: gravity at +28, wind speed, wind direction, height) in place of an
-		// image, and its colour and mirroring among the material's constants (32 bytes: a name at +4, four values at +16)
+		// water keeps its waves (0x44: the waves' heights as pairs at +4, their speeds at +8, how many each way at +12) in place of
+		// an image, and its colour and mirroring among the material's constants (32 bytes: a name at +4, four values at +16)
 		for ( uint i = 0; i < textureCount && IsValid( textures, 12 * textureCount ); i++ )
 		{
 			if ( U8( textures + i * 12 + 7 ) != 11 ) continue;
 			uint water = U32( textures + i * 12 + 8 );
-			if ( !IsValid( water, 0x44 ) ) continue;
-			data.WaterWaves = [F32( water + 44 ), F32( water + 32 ), F32( water + 28 )];
-			data.WaterWind = [F32( water + 36 ), F32( water + 40 )];
+			if ( IsValid( water, 0x44 ) )
+				data.Waves = ReadWaves( I32( water + 12 ), I32( water + 16 ), U32( water + 4 ), U32( water + 4 ) + 4, 8, U32( water + 8 ) );
 		}
 		int constantCount = U8( material + 0x3B );
 		uint constants = U32( material + 0x48 );
@@ -316,13 +315,14 @@ sealed partial class IW3Zone
 			if ( name == "falloffEndCo" ) data.FalloffEnd = value;
 			if ( name == "colorTint" ) data.Tint = value;
 			else if ( name == "waterColor" ) data.WaterColor = value;
-			else if ( name == "envMapParms" && data.WaterWaves is not null ) data.WaterMirror = value;
 		}
 
 		// 2D materials, such as icons, hold their one image as a plain texture
 		data.ColorMap ??= plain;
 
 		data.IsWater = data.TechniqueSet?.Contains( "water" ) == true;
+
+		data.Order = U8( material + 5 );
 
 		// render state of the unlit technique, or failing that the lit one or the first the material has
 		int stateCount = U8( material + 0x3C );

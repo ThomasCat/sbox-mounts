@@ -122,7 +122,7 @@ public abstract partial class IWGameMount
 		{
 			if ( string.IsNullOrEmpty( name ) || !seen.Add( name ) ) continue;
 			if ( GetMaterialData( name ) is not { IsWater: false, IsSky: false, IsHidden: false } data ) continue;
-			foreach ( var image in (string[])[data.ColorMap, data.NormalMap, data.SpecularMap] )
+			foreach ( var image in (string[])[data.ColorMap, data.NormalMap, data.DetailMap, data.SpecularMap] )
 			{
 				if ( string.IsNullOrEmpty( image ) || image[0] is '$' or '*' ) continue;
 				if ( GetByPath( ResourcePath( "images/" + SafeName( image ), ".vtex" ) ) is not TextureLoader { Loaded: false } loader ) continue;

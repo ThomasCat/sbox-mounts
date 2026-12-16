@@ -56,6 +56,11 @@ public sealed class MaterialData
 {
 	public string Name, TechniqueSet;
 	public string ColorMap, NormalMap, SpecularMap;
+	/// <summary>A finer normal map laid over the first, and how many times over it repeats across and down.</summary>
+	public string DetailMap;
+	public float[] DetailScale;
+	/// <summary>Where it comes in the order the game draws a level in, the lowest first.</summary>
+	public int Order;
 	public bool AlphaTest, Blend, Additive, Multiply, TwoSided;
 	/// <summary>How far it is drawn in front of where it lies, from 0 to 2: a sticker or stain laid on another surface.</summary>
 	public int DepthOffset;
@@ -77,8 +82,9 @@ public sealed class MaterialData
 	public float[] GlowFace, GlowEdge;
 	/// <summary>How the surface mirrors: straight on, edge on, how fast one gives way to the other, and the sun's glint.</summary>
 	public float[] EnvMapParms;
-	/// <summary>Water's colour, how it mirrors (straight on, edge on, power), its wave height, wind speed, gravity and wind direction.</summary>
-	public float[] WaterColor, WaterMirror, WaterWaves, WaterWind;
+	/// <summary>The colour of water, and the waves on it. Null for the rest.</summary>
+	public float[] WaterColor;
+	public WaveData Waves;
 	/// <summary>How fast its pictures slide across it, in their own widths and heights a second, and turn, in radians a second.</summary>
 	public float[] Scroll;
 	/// <summary>Set for what has no picture of its own: it only bends what is behind it, or was left without techniques.</summary>
@@ -87,8 +93,21 @@ public sealed class MaterialData
 	/// <summary>Tool surfaces that only cast shadows or seal the level, which the game never draws.</summary>
 	public bool IsHidden => NoPicture || TechniqueSet is not null && (TechniqueSet.Contains( "wc_tools" ) || TechniqueSet.Contains( "shadowcaster" ) || TechniqueSet.Contains( "distfalloff" ));
 	public bool IsWater;
+	/// <summary>Foam, which keeps some light of its own in the dark.</summary>
+	public bool WhiteWater;
 	/// <summary>Fades as it is seen edge on, as the game's light shafts do.</summary>
 	public bool Falloff => TechniqueSet is not null && TechniqueSet.Contains( "falloff" );
+}
+
+/// <summary>
+/// The waves of a square of water, as a level comes with them: for each length and direction of wave, its height as a
+/// complex number, and how fast it goes round in radians a second.
+/// </summary>
+public sealed class WaveData
+{
+	/// <summary>How many waves there are each way: a power of two.</summary>
+	public int Size;
+	public float[] Real, Imaginary, Speed;
 }
 
 /// <summary>Pixels stored inside a zone (lightmaps, small images); other images are .iwi files.</summary>
