@@ -73,7 +73,7 @@ public sealed class Mw2TargetMap : Component, PlayerController.IEvents
 
 	void Draw()
 	{
-		if ( !Scene.Camera.IsValid() || Mw2Mount.Current is not { } mount ) return;
+		if ( !Scene.Camera.IsValid() || IWGameMount.Of( _streak.Game ) is not { } mount ) return;
 		var screen = Scene.Camera.ScreenRect.Size;
 		var hud = _screen.Begin( Scene.Camera );
 		float unit = screen.y / 480f;
@@ -102,7 +102,9 @@ public sealed class Mw2TargetMap : Component, PlayerController.IEvents
 
 		// where it comes down
 		var mark = On( _at );
-		float size = 68 * unit;
+		// the first game's mark is as wide on the ground as its script says is dangerous
+		bool first = mount.Engine < 4;
+		float size = first ? 2 * IW3.Cod4Airstrike.MarkRadius / _map.Width * sheet.Width : 68 * unit;
 		if ( mount.MaterialImage( "map_artillery_selector" ) is { } selector ) hud.DrawTexture( selector, new Rect( mark.x - size / 2, mark.y - size / 2, size, size ) );
 		else hud.DrawCircle( mark, new Vector2( size ), Color.Red.WithAlpha( 0.4f ) );
 		if ( _streak.Turns && mount.MaterialImage( "map_location_selector_arrow" ) is { } arrow )
@@ -114,11 +116,11 @@ public sealed class Mw2TargetMap : Component, PlayerController.IEvents
 			hud.SetMatrix( Matrix.Identity );
 		}
 
-		Mw2Text.Draw( hud, _streak.Title, new Vector2( screen.x / 2, 12 * unit ), 24 * unit, Color.White, 0.5f, Mw2Text.Heading );
+		Mw2Text.Draw( hud, _streak.Title, new Vector2( screen.x / 2, 12 * unit ), 24 * unit, Color.White, 0.5f, Mw2Text.Heading, first );
 		float small = 0.4f * Mw2Text.MenuScale * unit;
 		var how = _streak.Turns ? Mw2Text.Say( "PLATFORM_USE_BUTTONLOOK_TO_AIM", "Hold ^3[Right Mouse]^7 to aim" ) : Mw2Text.Say( "PLATFORM_USE_BUTTONMOVE_TO_POSITION", "Use the mouse to position" );
-		Mw2Text.Draw( hud, how, new Vector2( screen.x / 2, sheet.Bottom + 4 * unit ), small, Color.White, 0.5f );
-		Mw2Text.Draw( hud, Mw2Text.Say( "PLATFORM_PRESS_BUTTON_TO_CONFIRM_TARGET", "Press ^3[Left Mouse]^7 to confirm target" ), new Vector2( screen.x / 2, sheet.Bottom + 24 * unit ), small, Color.White, 0.5f );
+		Mw2Text.Draw( hud, how, new Vector2( screen.x / 2, sheet.Bottom + 4 * unit ), small, Color.White, 0.5f, plain: first );
+		Mw2Text.Draw( hud, Mw2Text.Say( "PLATFORM_PRESS_BUTTON_TO_CONFIRM_TARGET", "Press ^3[Left Mouse]^7 to confirm target" ), new Vector2( screen.x / 2, sheet.Bottom + 24 * unit ), small, Color.White, 0.5f, plain: first );
 	}
 
 	protected override void OnDestroy()

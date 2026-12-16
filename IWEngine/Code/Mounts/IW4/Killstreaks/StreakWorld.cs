@@ -208,9 +208,14 @@ public abstract class Mw2Streak : Component
 	/// <summary>Whoever called it in.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public GameObject Caller { get; set; }
 
+	/// <summary>Which game it is of.</summary>
+	[Property, Sync( SyncFlags.FromHost )] public string GameIdent { get; set; } = Mw2Mount.GameIdent;
+	internal IWGameMount Content => IWGameMount.Of( GameIdent );
+
 	internal static Mw2Mount Mount => Mw2Mount.Current;
 	/// <summary>The zone its sounds are looked for in.</summary>
 	internal static string SoundZone => Mount?.MultiplayerSoundZone;
+	internal string GameSounds => Content?.MultiplayerSoundZone;
 
 	/// <summary>Whether the player at this machine called it in.</summary>
 	internal bool Mine => Caller.IsValid() && Caller.GetComponent<PlayerController>() is { IsProxy: false };
@@ -234,28 +239,28 @@ public abstract class Mw2Streak : Component
 
 	protected override async Task OnLoad()
 	{
-		if ( Mount is null ) await Sandbox.Mounting.Directory.Mount( "mw2" );
+		if ( Content is null ) await Sandbox.Mounting.Directory.Mount( GameIdent );
 	}
 
 	/// <summary>An effect at a place, facing a way.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	protected void Show( string effect, Vector3 at, Vector3 ahead ) => IWFx.Play( Scene, Mw2Mount.Current, effect, new Transform( at, Facing( ahead ) ) );
+	protected void Show( string effect, Vector3 at, Vector3 ahead ) => IWFx.Play( Scene, Content, effect, new Transform( at, Facing( ahead ) ) );
 
 	/// <summary>A sound heard from a place.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly )]
-	protected void Hear( string alias, Vector3 at ) => Mount?.PlayAt( alias, SoundZone, at );
+	protected void Hear( string alias, Vector3 at ) => Content?.PlayAt( alias, GameSounds, at );
 
 	/// <summary>Something going off: what is seen of it, what is heard, and what it does to whoever is near.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	protected void GoOff( string effect, string sound, Vector3 at, Vector3 normal, float quake, float time, float reach, float shock )
 	{
 		if ( Application.IsDedicatedServer ) return;
-		IWFx.Play( Scene, Mw2Mount.Current, effect, new Transform( at, Facing( normal ) ) );
-		Mount?.PlayAt( sound, SoundZone, at );
+		IWFx.Play( Scene, Content, effect, new Transform( at, Facing( normal ) ) );
+		Content?.PlayAt( sound, GameSounds, at );
 		if ( quake > 0 ) IWShake.Add( Scene, at, quake, time, reach );
 		if ( shock <= 0 || StreakWorld.LocalPlayer( Scene ) is not { } player || Mw2RideView.Local is not null ) return;
 		float away = player.WorldPosition.Distance( at );
-		if ( away < shock ) IWShellShock.Begin( player, Mount, ShockKind.Blast, MathX.Lerp( 3, 1, away / shock ) );
+		if ( away < shock ) IWShellShock.Begin( player, Content, ShockKind.Blast, MathX.Lerp( 3, 1, away / shock ) );
 	}
 
 	/// <summary>What a bullet strikes, which is the water if it goes into any on its way.</summary>
@@ -269,13 +274,13 @@ public abstract class Mw2Streak : Component
 	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Unreliable )]
 	protected void Struck( int row, Vector3 at, Vector3 normal, int surface )
 	{
-		if ( Application.IsDedicatedServer || Mount is not { } mount ) return;
-		IWFx.Play( Scene, Mw2Mount.Current, mount.ImpactEffect( row, surface ) ?? mount.ImpactEffect( row, 0 ), new Transform( at, Facing( normal ) ) );
+		if ( Application.IsDedicatedServer || Content is not { } mount ) return;
+		IWFx.Play( Scene, mount, mount.ImpactEffect( row, surface ) ?? mount.ImpactEffect( row, 0 ), new Transform( at, Facing( normal ) ) );
 	}
 
 	static Rotation Facing( Vector3 way ) => way.IsNearZeroLength ? Rotation.Identity : Rotation.LookAt( way );
 
-	/// <summary>What the game's own file says of one of its weapons.</summary>
+	/// <summary>What Modern Warfare 2's own file says of one of its weapons.</summary>
 	internal static WeaponData Gun( string weapon ) => Mount?.GetWeaponData( weapon );
 
 	/// <summary>What a bullet of a weapon does so far off: the most up to one distance, the least from another on.</summary>
@@ -306,7 +311,7 @@ public abstract class Mw2Streak : Component
 	protected void PlayShot( string alias, Vector3? at = null )
 	{
 		foreach ( var sound in _lastShot ) sound?.Stop( 0.02f );
-		_lastShot = Mount?.PlayAll( alias, SoundZone, at ) ?? [];
+		_lastShot = Content?.PlayAll( alias, GameSounds, at ) ?? [];
 	}
 
 	internal static SoundHandle PlayInHead( string alias ) => Mount?.PlayAll( alias, SoundZone ).FirstOrDefault();

@@ -158,13 +158,13 @@ public sealed class Mw2Bomb : Mw2Streak
 	[Property] public float Fall { get; set; }
 	TimeSince _dropped;
 
-	internal static void Drop( Scene scene, GameObject caller, Vector3 from, Vector3 velocity, float fall ) =>
-		Make<Mw2Bomb>( scene, caller, "Cluster Bomb", new Transform( from, Rotation.LookAt( velocity ) ), b => (b.Velocity, b.Fall) = (velocity, fall) );
+	internal static void Drop( Scene scene, GameObject caller, Vector3 from, Vector3 velocity, float fall, string game = Mw2Mount.GameIdent ) =>
+		Make<Mw2Bomb>( scene, caller, "Cluster Bomb", new Transform( from, Rotation.LookAt( velocity ) ), b => (b.Velocity, b.Fall, b.GameIdent) = (velocity, fall, game) );
 
 	protected override void OnStart()
 	{
 		_dropped = 0;
-		if ( Mount?.LoadModel( "projectile_cbu97_clusterbomb" ) is not { } model ) return;
+		if ( Content?.LoadModel( "projectile_cbu97_clusterbomb" ) is not { } model ) return;
 		var renderer = AddComponent<ModelRenderer>();
 		renderer.Flags |= ComponentFlags.NotNetworked | ComponentFlags.NotSaved;
 		renderer.Model = model;

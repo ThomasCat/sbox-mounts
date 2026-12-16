@@ -4,6 +4,8 @@ namespace IWEngine.IW4;
 [Title( "Modern Warfare 2 Map Info" ), Category( "Modern Warfare 2" ), Icon( "map" )]
 public sealed class Mw2MapInfo : Component
 {
+	/// <summary>Which game the level is of.</summary>
+	[Property] public string GameIdent { get; set; } = Mw2Mount.GameIdent;
 	/// <summary>The level's zone.</summary>
 	[Property] public string Map { get; set; }
 	/// <summary>The two corners its overhead map covers.</summary>
@@ -24,7 +26,7 @@ public sealed class Mw2MapInfo : Component
 
 	internal static Mw2MapInfo Of( Scene scene ) => scene.GetAllComponents<Mw2MapInfo>().FirstOrDefault();
 
-	internal static void Build( string map, List<Dictionary<string, string>> entities, Dictionary<string, string> worldspawn )
+	internal static void Build( string game, string map, List<Dictionary<string, string>> entities, Dictionary<string, string> worldspawn )
 	{
 		Vector3 At( Dictionary<string, string> e ) => MapLoader.Floats( e.GetValueOrDefault( "origin" ), 3 ) is { } o ? ModelBuild.ToVector( o ) : Vector3.Zero;
 		var byName = entities.Where( e => !string.IsNullOrEmpty( e.GetValueOrDefault( "targetname" ) ) ).ToLookup( e => e["targetname"], StringComparer.OrdinalIgnoreCase );
@@ -41,7 +43,7 @@ public sealed class Mw2MapInfo : Component
 		}
 
 		var info = new GameObject( true, "map info" ).AddComponent<Mw2MapInfo>();
-		info.Map = map;
+		(info.GameIdent, info.Map) = (game, map);
 		(info.CornerA, info.CornerB) = (corners[0], corners[1]);
 		// up is along the first axis to the games where a level does not say
 		info.NorthYaw = (MapLoader.Floats( worldspawn.GetValueOrDefault( "northyaw" ), 1 ) ?? [0])[0];
@@ -97,7 +99,7 @@ sealed class Overhead
 	public static Overhead Take( Scene scene, Vector3 about )
 	{
 		var map = new Overhead { Middle = about };
-		if ( Mw2MapInfo.Of( scene ) is { } info && Mw2Mount.Current is { } mount )
+		if ( Mw2MapInfo.Of( scene ) is { } info && IWGameMount.Of( info.GameIdent ) is { } mount )
 		{
 			map.NorthYaw = info.NorthYaw;
 			map.Middle = (info.CornerA + info.CornerB) / 2;

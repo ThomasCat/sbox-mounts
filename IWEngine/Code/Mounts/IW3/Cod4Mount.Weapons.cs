@@ -19,6 +19,7 @@ public sealed partial class Cod4Mount
 
 	/// <summary>Where the campaign and multiplayer both have a weapon, multiplayer's is offered.</summary>
 	internal override bool IsUsable( WeaponData w ) =>
+		StreakOf( w.Name ) is { } streak ? Shows( w ) && Has( XAssetType.Material, streak.Icon ) :
 		base.IsUsable( w ) && (w.Name.EndsWith( "_mp", StringComparison.OrdinalIgnoreCase ) || GetWeaponData( w.Name + "_mp" ) is null);
 
 	/// <summary>Variants share their gun's name, and are told apart by what they have on them.</summary>

@@ -42,6 +42,7 @@ public sealed class Mw2Uav : Mw2Craft
 			if ( uav.Counter && uav.Caller != player ) return false;
 			up |= !uav.Counter && uav.Caller == player;
 		}
+		up |= scene.GetAllComponents<IW3.Cod4Uav>().Any( u => u.Caller == player );
 		return up && !Mw2Emp.Jams( scene, player );
 	}
 
@@ -91,6 +92,9 @@ public sealed class Mw2Radar : Component
 	[ConVar( "mw2.radar", ConVarFlags.Saved, Help = "Draws Modern Warfare 2's radar in the corner while a UAV of yours is up: 0 or 1" )]
 	public static bool Shown { get; set; } = false;
 
+	[ConVar( "cod4.radar", ConVarFlags.Saved, Help = "Draws the radar in the corner while a Call of Duty 4 UAV of yours is up: 0 or 1" )]
+	public static bool ShownForCod4 { get; set; } = true;
+
 	[ConVar( "mw2.radar_size", ConVarFlags.Saved, Help = "How wide Modern Warfare 2's radar is, on a screen counted as 480 lines tall" )]
 	public static float Wide { get; set; } = 100;
 
@@ -124,7 +128,9 @@ public sealed class Mw2Radar : Component
 
 	protected override void OnUpdate()
 	{
-		if ( !Scene.GetAllComponents<Mw2Uav>().Any() ) { GameObject.Destroy(); return; }
+		// the first game has nothing in the sky for its UAV, so its radar is all there is of one
+		bool first = Scene.GetAllComponents<IW3.Cod4Uav>().Any( u => u.Mine );
+		if ( !first && !Scene.GetAllComponents<Mw2Uav>().Any() && !Scene.GetAllComponents<IW3.Cod4Uav>().Any() ) { GameObject.Destroy(); return; }
 		if ( StreakWorld.LocalPlayer( Scene ) is not { } player ) return;
 		Jammed = Scene.GetAllComponents<Mw2Uav>().Any( u => u.Counter && u.Caller != player.GameObject );
 		Sweeping = Mw2Uav.Sweeps( Scene, player.GameObject );
@@ -140,7 +146,7 @@ public sealed class Mw2Radar : Component
 			_seen.AddRange( StreakWorld.Enemies( Scene, player.GameObject ).Select( e => e.WorldPosition ) );
 		}
 
-		if ( !Shown || !Sweeping && !Jammed || !Scene.Camera.IsValid() || Mw2TargetMap.Local is not null || Mw2RideView.Local is not null ) return;
+		if ( !Shown && !(first && ShownForCod4) || !Sweeping && !Jammed || !Scene.Camera.IsValid() || Mw2TargetMap.Local is not null || Mw2RideView.Local is not null ) return;
 		if ( !Sweeping ) { Draw( player, true ); return; }
 		// outside the game's levels the picture is of what was about the player, and they may have gone far from there
 		if ( _map is null || _taken > 5 && Mw2MapInfo.Of( Scene ) is null && player.WorldPosition.Distance( _map.Middle ) > _map.Width * 0.3f )

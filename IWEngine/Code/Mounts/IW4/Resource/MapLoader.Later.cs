@@ -11,8 +11,12 @@ sealed partial class MapLoader
 	/// <summary>Builds what the level's entities are to the later games' shared script, and the map killstreaks go by.</summary>
 	void BuildLater( Zone zone, List<Dictionary<string, string>> entities, Dictionary<string, string> worldspawn )
 	{
-		if ( Host.Engine < 4 ) return;
-		Mw2MapInfo.Build( zone.Name, entities, worldspawn );
+		Mw2MapInfo.Build( Host.Ident, zone.Name, entities, worldspawn );
+		if ( Host.Engine < 4 )
+		{
+			IW3.Cod4MapInfo.Build( zone, entities );
+			return;
+		}
 		BuildVendingMachines( entities );
 		BuildTriggers( entities );
 	}

@@ -1,4 +1,5 @@
 using IWEngine.Formats;
+using IWEngine.IW4;
 using System.Collections.Concurrent;
 
 namespace IWEngine;
@@ -91,7 +92,7 @@ public abstract partial class IWGameMount
 	}
 
 	internal static string ViewModelPath( string weapon ) => "viewmodels/" + SafeName( weapon );
-	internal virtual string PickupPath( string weapon ) => $"entities/items/weapon_{SafeName( weapon )}.prefab";
+	internal virtual string PickupPath( string weapon ) => StreakOf( weapon ) is { } streak ? $"entities/items/{streak.Slug}.prefab" : $"entities/items/weapon_{SafeName( weapon )}.prefab";
 	internal static string AmmoPath( string ammo ) => $"ammo/{AmmoIdent( ammo )}.ammo";
 
 	void MountWeapons( MountContext context )
@@ -134,9 +135,35 @@ public abstract partial class IWGameMount
 	}
 
 	/// <summary>Mounts what only this game has for a weapon. True for one that takes no ammunition, and is done with.</summary>
-	private protected virtual bool MountOwn( MountContext context, WeaponData w ) => false;
-	/// <summary>Puts together what only this game has on a weapon lying in the world.</summary>
-	internal virtual void DressPickup( GameObject root, string weapon, BBox bounds ) { }
+	bool MountOwn( MountContext context, WeaponData w )
+	{
+		if ( StreakOf( w.Name ) is not { } streak ) return false;
+		// it is called in as often as wanted: there is nothing to run out of
+		context.Add( ResourceType.Model, StreakCardLoader.PathOf( streak ), new StreakCardLoader( streak ) { Flags = ResourceFlags.DeveloperOnly } );
+		return true;
+	}
+
+	/// <summary>The killstreak of this game that a weapon calls in.</summary>
+	internal StreakInfo StreakOf( string weapon ) => Streaks.Of( weapon ) is { } streak && streak.Game == Ident ? streak : null;
+	/// <summary>
+	/// A killstreak's picture above the weapon, and a camera between the two looking up at it, which is where the spawn menu
+	/// takes its picture of the weapon from.
+	/// </summary>
+	internal void DressPickup( GameObject root, string weapon, BBox bounds )
+	{
+		if ( Streaks.Of( weapon ) is not { } streak ) return;
+		const float distance = 18;
+		var card = new GameObject( root, true, "picture" );
+		card.LocalPosition = bounds.Center.WithZ( bounds.Maxs.z + distance + 1 );
+		card.AddComponent<ModelRenderer>().Model = Model.Load( ResourcePath( StreakCardLoader.PathOf( streak ), ".vmdl" ) );
+		card.AddComponent<Mw2StreakCard>();
+
+		var eye = new GameObject( root, true, "picture camera" );
+		eye.LocalPosition = bounds.Center.WithZ( bounds.Maxs.z + 1 );
+		eye.LocalRotation = Rotation.LookAt( Vector3.Up, Vector3.Forward );
+		eye.AddComponent<ThumbnailCamera>().FieldOfView = 2 * MathF.Atan( StreakCardLoader.Size / 2 / distance ).RadianToDegree();
+		eye.AddComponent<Mw2StreakCard>();
+	}
 	/// <summary>Whether a launcher fires what another does.</summary>
 	private protected virtual bool SameRounds( WeaponData w, WeaponData other ) => AmmoIdent( AmmoName( other ) ) == AmmoIdent( AmmoName( w ) );
 	/// <summary>Mounts the ammunition there is to pick up, given the guns that take each kind.</summary>
@@ -192,8 +219,8 @@ public abstract partial class IWGameMount
 		data.AnimTimes.TryGetValue( role, out float time ) ? time : Math.Max( 1, anim.FrameCount ) / (anim.FrameRate > 0 ? anim.FrameRate : 30);
 
 	/// <summary>The game names weapons by a key into its localised strings.</summary>
-	private protected virtual string WeaponTitle( WeaponData data ) =>
-		data.DisplayName is not null && _weaponTitles.TryGetValue( data.DisplayName, out var title ) && !string.IsNullOrWhiteSpace( title ) ? title : data.Name.Replace( '_', ' ' ).ToUpperInvariant();
+	private protected virtual string WeaponTitle( WeaponData data ) => StreakOf( data.Name )?.Title ?? (
+		data.DisplayName is not null && _weaponTitles.TryGetValue( data.DisplayName, out var title ) && !string.IsNullOrWhiteSpace( title ) ? title : data.Name.Replace( '_', ' ' ).ToUpperInvariant());
 
 	/// <summary>
 	/// The zone a weapon's sounds are from. The campaign and multiplayer have aliases of the same name that can differ, such
@@ -235,7 +262,7 @@ public abstract partial class IWGameMount
 	/// <summary>The image a weapon is shown as in menus.</summary>
 	internal virtual Texture WeaponIcon( WeaponData data )
 	{
-		var material = GetMaterialData( data.HudIcon ?? data.KillIcon );
+		var material = GetMaterialData( StreakOf( data.Name )?.Icon ?? data.HudIcon ?? data.KillIcon );
 		return material?.ColorMap is { Length: > 0 } image ? LoadImage( image ) : null;
 	}
 }

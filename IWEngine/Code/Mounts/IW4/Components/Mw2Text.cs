@@ -44,13 +44,15 @@ static class Mw2Text
 	/// <summary>Writes lines of text down from a point.</summary>
 	/// <param name="tall">How tall a line is, in pixels.</param>
 	/// <param name="side">Which part of each line is at the point: 0 its start, 0.5 its middle, 1 its end.</param>
-	internal static void Draw( HudPainter hud, string text, Vector2 at, float tall, Color color, float side = 0, string font = null )
+	/// <param name="plain">Whether to leave the game's fonts out of it, for what is another game's.</param>
+	internal static void Draw( HudPainter hud, string text, Vector2 at, float tall, Color color, float side = 0, string font = null, bool plain = false )
 	{
-		if ( string.IsNullOrEmpty( text ) || Mw2Mount.Current is not { } mount ) return;
+		if ( string.IsNullOrEmpty( text ) ) return;
+		var mount = plain ? null : Mw2Mount.Current;
 		var lines = text.Split( '\n' );
-		if ( Pick( mount, font, tall ) is not { } letters )
+		if ( mount is null || Pick( mount, font, tall ) is not { } letters )
 		{
-			// a copy of the game whose fonts cannot be read still says what it has to
+			// without the game, or with a copy whose fonts cannot be read, it still says what it has to
 			var flags = side < 0.25f ? TextFlag.LeftTop : side > 0.75f ? TextFlag.RightTop : TextFlag.CenterTop;
 			foreach ( var line in lines )
 			{

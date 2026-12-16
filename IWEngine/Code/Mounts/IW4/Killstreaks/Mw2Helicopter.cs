@@ -65,14 +65,7 @@ public sealed class Mw2Helicopter : Mw2Craft, IRidden
 		way = way.Select( p => p + lift ).ToList();
 		if ( round.Count < 2 )
 		{
-			// a ring of points clear of what stands below them, under the sky's roof if there is one
-			float roof = StreakWorld.Ceiling( scene, centre ) - 200;
-			round = Enumerable.Range( 0, 8 ).Select( i =>
-			{
-				var point = centre + Rotation.FromYaw( i * 45 ).Forward * PlainRadius;
-				float ground = MathF.Max( StreakWorld.Ground( scene, point, out _ ).z, centre.z );
-				return point.WithZ( MathF.Min( ground + PlainHeight, MathF.Max( roof, centre.z + 400 ) ) );
-			} ).ToList();
+			round = PlainRound( scene, centre );
 		}
 		RiseOver( scene, round );
 		if ( way.Count == 0 ) way = [round[0] + (round[0] - centre).WithZ( 0 ).Normal * 9000 + Vector3.Up * 300];
@@ -94,8 +87,20 @@ public sealed class Mw2Helicopter : Mw2Craft, IRidden
 		} );
 	}
 
+	/// <summary>A ring of points clear of what stands below them, under the sky's roof if there is one.</summary>
+	internal static List<Vector3> PlainRound( Scene scene, Vector3 centre )
+	{
+		float roof = StreakWorld.Ceiling( scene, centre ) - 200;
+		return Enumerable.Range( 0, 8 ).Select( i =>
+		{
+			var point = centre + Rotation.FromYaw( i * 45 ).Forward * PlainRadius;
+			float ground = MathF.Max( StreakWorld.Ground( scene, point, out _ ).z, centre.z );
+			return point.WithZ( MathF.Min( ground + PlainHeight, MathF.Max( roof, centre.z + 400 ) ) );
+		} ).ToList();
+	}
+
 	/// <summary>Raises the round over whatever of the level stands in its way. Where no height would do, it is left as it is.</summary>
-	static void RiseOver( Scene scene, List<Vector3> round )
+	internal static void RiseOver( Scene scene, List<Vector3> round )
 	{
 		for ( int i = 0; i < round.Count; i++ )
 		{

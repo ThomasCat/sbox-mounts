@@ -38,14 +38,14 @@ public abstract class Mw2Craft : Mw2Streak, Component.IDamageable
 	{
 		ShowModel();
 		foreach ( var (effect, bone) in Trails )
-			if ( IWFx.Play( Scene, Mw2Mount.Current, effect, PointOn( bone ).WorldTransform, PointOn( bone ) ) is { } trail ) _trails.Add( trail );
+			if ( IWFx.Play( Scene, Content, effect, PointOn( bone ).WorldTransform, PointOn( bone ) ) is { } trail ) _trails.Add( trail );
 	}
 
 	void ShowModel()
 	{
-		if ( _shownModel == ModelName || Mount?.LoadModel( ModelName ) is not { } model ) return;
+		if ( _shownModel == ModelName || Content?.LoadModel( ModelName ) is not { } model ) return;
 		_shownModel = ModelName;
-		Shape = Mount.GetShape( ModelName );
+		Shape = Content.GetShape( ModelName );
 		if ( !Renderer.IsValid() )
 		{
 			var body = new GameObject( GameObject, true, "body" );
@@ -101,7 +101,7 @@ public abstract class Mw2Craft : Mw2Streak, Component.IDamageable
 	protected void Trail( string effect, string bone )
 	{
 		var point = PointOn( bone );
-		if ( IWFx.Play( Scene, Mw2Mount.Current, effect, point.WorldTransform, point, 0, 0.2f ) is { } trail ) _trails.Add( trail );
+		if ( IWFx.Play( Scene, Content, effect, point.WorldTransform, point, 0, 0.2f ) is { } trail ) _trails.Add( trail );
 	}
 
 	// ---- moving parts ------------------------------------------------------------------------
@@ -152,7 +152,7 @@ public abstract class Mw2Craft : Mw2Streak, Component.IDamageable
 		SoundHandle _handle;
 		TimeUntil _again;
 
-		internal void Work( Mw2Mount mount, Vector3 at, float speed )
+		internal void Work( IWGameMount mount, Vector3 at, float speed )
 		{
 			float share = rises ? speed : 1 - speed;
 			if ( _handle is not { IsPlaying: true } )
@@ -186,7 +186,7 @@ public abstract class Mw2Craft : Mw2Streak, Component.IDamageable
 	/// </summary>
 	void HearEngine()
 	{
-		if ( Mount is not { } mount ) return;
+		if ( Content is not { } mount ) return;
 		var name = string.IsNullOrEmpty( EngineSound ) ? Vehicle : EngineSound;
 		if ( _engineName != name )
 		{
@@ -203,14 +203,14 @@ public abstract class Mw2Craft : Mw2Streak, Component.IDamageable
 				if ( mount.EngineOf( Vehicle ) is { } sounds )
 				{
 					_fullSpeed = sounds.Speed;
-					Add( mount.PickAlias( sounds.IdleLow, SoundZone ), mount.PickAlias( sounds.IdleHigh, SoundZone ), false );
-					Add( mount.PickAlias( sounds.EngineLow, SoundZone ), mount.PickAlias( sounds.EngineHigh, SoundZone ), true );
+					Add( mount.PickAlias( sounds.IdleLow, GameSounds ), mount.PickAlias( sounds.IdleHigh, GameSounds ), false );
+					Add( mount.PickAlias( sounds.EngineLow, GameSounds ), mount.PickAlias( sounds.EngineHigh, GameSounds ), true );
 				}
 			}
 			else
 			{
 				var next = EngineSound;
-				for ( int i = 0; i < 4 && mount.PickAlias( next, SoundZone ) is { Loops: true } sound; i++ )
+				for ( int i = 0; i < 4 && mount.PickAlias( next, GameSounds ) is { Loops: true } sound; i++ )
 				{
 					Add( sound, sound, true );
 					next = sound.Secondary;
@@ -280,11 +280,17 @@ public sealed class Mw2Flyby : Mw2Craft
 	[Property, Sync( SyncFlags.FromHost )] public string TrailEffect { get; set; }
 	/// <summary>The bones its trails come from, with commas between.</summary>
 	[Property, Sync( SyncFlags.FromHost )] public string TrailBones { get; set; }
+	/// <summary>The trail from its wing tips, and what it sounds like while it is near, if that is different.</summary>
+	[Property, Sync( SyncFlags.FromHost )] public string WingEffect { get; set; }
+	[Property] public string NearSound { get; set; }
+	const float Near = 3000;
+	string _farSound;
 
 	float _flown;
 
 	protected override IEnumerable<(string Effect, string Bone)> Trails =>
-		string.IsNullOrEmpty( TrailEffect ) ? [] : (TrailBones ?? "").Split( ',' ).Select( b => (TrailEffect, b) );
+		(string.IsNullOrEmpty( TrailEffect ) ? [] : (TrailBones ?? "").Split( ',' ).Select( b => (TrailEffect, b) ))
+			.Concat( string.IsNullOrEmpty( WingEffect ) ? [] : [(WingEffect, "tag_right_wingtip"), (WingEffect, "tag_left_wingtip")] );
 
 	/// <summary>Sends one over a place, from so far before it to so far past it.</summary>
 	internal static Mw2Flyby Send( Scene scene, GameObject caller, string model, Vector3 over, float yaw, float before, float past, float speed, Action<Mw2Flyby> setup = null )
@@ -304,9 +310,14 @@ public sealed class Mw2Flyby : Mw2Craft
 		float last = _flown;
 		_flown += Speed * dt;
 		WorldPosition += WorldRotation.Forward * Speed * dt;
+		if ( NearSound is not null )
+		{
+			_farSound ??= EngineSound;
+			EngineSound = MathF.Abs( _flown - Overhead ) < Near ? NearSound : _farSound;
+		}
 		if ( last < Overhead && _flown >= Overhead )
 		{
-			Hear( PassSound, WorldPosition );
+			if ( PassSound is not null ) Hear( PassSound, WorldPosition );
 			if ( PassQuake > 0 ) GoOff( null, null, WorldPosition + Vector3.Down * 800, Vector3.Up, PassQuake, 1.5f, 2500, 0 );
 		}
 		if ( _flown >= Distance ) Retire();

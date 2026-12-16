@@ -58,12 +58,6 @@ public sealed partial class Mw2Mount
 		w.Name.Equals( other.Name + "_mp", StringComparison.OrdinalIgnoreCase )
 		|| w.Inventory == WeaponInventory.AltMode && other.Inventory == WeaponInventory.AltMode && other.DisplayName == w.DisplayName;
 
-	private protected override string WeaponTitle( WeaponData data ) => Streaks.Of( data.Name )?.Title ?? base.WeaponTitle( data );
-
-	internal override Texture WeaponIcon( WeaponData data ) => Streaks.Of( data.Name ) is { } streak ? MaterialImage( streak.Icon ) : base.WeaponIcon( data );
-
-	internal override string PickupPath( string weapon ) => Streaks.Of( weapon ) is { } streak ? $"entities/items/{streak.Slug}.prefab" : base.PickupPath( weapon );
-
 	/// <summary>
 	/// The game has nothing for the button most killstreaks are called in with, which to its holder is C4's, so that is what
 	/// others see. The tactical insertion has only the flare its script sets down.
@@ -75,14 +69,6 @@ public sealed partial class Mw2Mount
 		return streak.Use == StreakUse.Marker ? w.Thrown?.Model : "weapon_c4";
 	}
 
-	/// <summary>A killstreak is called in as often as wanted: there is nothing to run out of.</summary>
-	private protected override bool MountOwn( MountContext context, WeaponData w )
-	{
-		if ( Streaks.Of( w.Name ) is not { } streak ) return false;
-		context.Add( ResourceType.Model, StreakCardLoader.PathOf( streak ), new StreakCardLoader( streak ) { Flags = ResourceFlags.DeveloperOnly } );
-		return true;
-	}
-
 	/// <summary>One thing to pick up for every gun: what it holds depends on who takes it.</summary>
 	private protected override void MountAmmo( MountContext context, Dictionary<string, List<WeaponData>> kinds )
 	{
@@ -90,25 +76,5 @@ public sealed partial class Mw2Mount
 		var pack = new ScavengerPackLoader();
 		pack.Tags.Add( "item" );
 		context.Add( ResourceType.PrefabFile, "entities/items/scavenger_pack.prefab", pack );
-	}
-
-	/// <summary>
-	/// A killstreak's picture above the weapon, and a camera between the two looking up at it, which is where the spawn menu
-	/// takes its picture of the weapon from.
-	/// </summary>
-	internal override void DressPickup( GameObject root, string weapon, BBox bounds )
-	{
-		if ( Streaks.Of( weapon ) is not { } streak ) return;
-		const float distance = 18;
-		var card = new GameObject( root, true, "picture" );
-		card.LocalPosition = bounds.Center.WithZ( bounds.Maxs.z + distance + 1 );
-		card.AddComponent<ModelRenderer>().Model = Model.Load( ResourcePath( StreakCardLoader.PathOf( streak ), ".vmdl" ) );
-		card.AddComponent<Mw2StreakCard>();
-
-		var eye = new GameObject( root, true, "picture camera" );
-		eye.LocalPosition = bounds.Center.WithZ( bounds.Maxs.z + 1 );
-		eye.LocalRotation = Rotation.LookAt( Vector3.Up, Vector3.Forward );
-		eye.AddComponent<ThumbnailCamera>().FieldOfView = 2 * MathF.Atan( StreakCardLoader.Size / 2 / distance ).RadianToDegree();
-		eye.AddComponent<Mw2StreakCard>();
 	}
 }

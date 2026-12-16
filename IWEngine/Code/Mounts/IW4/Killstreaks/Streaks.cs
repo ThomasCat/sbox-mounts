@@ -3,6 +3,8 @@ namespace IWEngine.IW4;
 public enum StreakKind
 {
 	Uav, CarePackage, CounterUav, Sentry, Predator, Precision, Harrier, Helicopter, Emergency, SentryDrop, PaveLow, Stealth, Gunner, Ac130, Emp, Nuke,
+	// Call of Duty 4's
+	Radar, Airstrike, Support,
 }
 
 /// <summary>How a killstreak is called in: by a button, by a place picked on the tablet's map, by looking through it, by throwing smoke, or by standing it on the ground.</summary>
@@ -12,12 +14,13 @@ enum StreakUse { Button, Map, Ride, Marker, Place }
 /// <param name="Icon">The material of its picture.</param>
 /// <param name="Turns">Whether the way it comes in is picked as well as the place.</param>
 /// <param name="Chance">How likely it is in a care package, and in an emergency airdrop, against the rest.</param>
-sealed record StreakInfo( StreakKind Kind, string Weapon, string Title, string Icon, StreakUse Use, bool Turns = false, int Chance = 0, int MegaChance = 0 )
+/// <param name="Game">Which of the games it is of.</param>
+sealed record StreakInfo( StreakKind Kind, string Weapon, string Title, string Icon, StreakUse Use, bool Turns = false, int Chance = 0, int MegaChance = 0, string Game = Mw2Mount.GameIdent )
 {
 	public string Slug => Mw2Mount.AmmoIdent( Title );
 }
 
-/// <summary>Multiplayer's killstreaks, each offered as the weapon the game puts in the hands to call it in.</summary>
+/// <summary>The games' multiplayer killstreaks, each offered as the weapon the game puts in the hands to call it in.</summary>
 static class Streaks
 {
 	/// <summary>The chances of ammunition turning up in a care package, and in an emergency airdrop.</summary>
@@ -41,6 +44,10 @@ static class Streaks
 		new( StreakKind.Ac130, "killstreak_ac130_mp", "AC130", "specialty_ac130", StreakUse.Ride, false, 3, 2 ),
 		new( StreakKind.Emp, "killstreak_emp_mp", "EMP", "dpad_killstreak_emp", StreakUse.Button, false, 1 ),
 		new( StreakKind.Nuke, "killstreak_nuke_mp", "Tactical Nuke", "specialty_nuke", StreakUse.Button ),
+
+		new( StreakKind.Radar, "radar_mp", "UAV", "compass_objpoint_satallite", StreakUse.Button, Game: "cod4" ),
+		new( StreakKind.Airstrike, "airstrike_mp", "Airstrike", "compass_objpoint_airstrike", StreakUse.Map, Game: "cod4" ),
+		new( StreakKind.Support, "helicopter_mp", "Helicopter", "compass_objpoint_helicopter", StreakUse.Button, Game: "cod4" ),
 	];
 
 	static readonly Dictionary<string, StreakInfo> _byWeapon = All.ToDictionary( s => s.Weapon, StringComparer.OrdinalIgnoreCase );
@@ -53,7 +60,7 @@ static class Streaks
 /// A killstreak's picture as a small flat card. The spawn menu makes a weapon's picture by looking at its prefab, so the
 /// prefab carries this for it to look at.
 /// </summary>
-sealed class StreakCardLoader( StreakInfo streak ) : ResourceLoader<Mw2Mount>
+sealed class StreakCardLoader( StreakInfo streak ) : ResourceLoader<IWGameMount>
 {
 	/// <summary>How wide the card is.</summary>
 	public const float Size = 4;

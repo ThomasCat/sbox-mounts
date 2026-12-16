@@ -152,7 +152,8 @@ public sealed partial class IWWeapon
 	{
 		if ( Mw2Emp.Jams( Scene, player.GameObject ) ) Tell( Mw2Text.Say( "MP_UNAVAILABLE_WHEN_EMP", "Killstreak unavailable during EMP." ) );
 		else if ( Scene.GetAllComponents<Mw2Nuke>().Any() ) Tell( Mw2Text.Say( "MP_NUKE_ALREADY_INBOUND", "Tactical Nuke already inbound!" ) );
-		else if ( IsOut( player.GameObject ) ) Tell( Mw2Text.Say( "MP_AIR_SPACE_TOO_CROWDED", "Air space too crowded." ) );
+		else if ( IsOut( player.GameObject ) )
+			Tell( Streak.Kind is StreakKind.Airstrike or StreakKind.Support ? $"{Streak.Title} not available" : Mw2Text.Say( "MP_AIR_SPACE_TOO_CROWDED", "Air space too crowded." ) );
 		else return true;
 		return false;
 	}
@@ -162,6 +163,9 @@ public sealed partial class IWWeapon
 	{
 		StreakKind.Helicopter or StreakKind.PaveLow or StreakKind.Gunner => Scene.GetAllComponents<Mw2Helicopter>().Any( h => h.Caller == caller && h.Kind == Streak.Kind ),
 		StreakKind.Ac130 => Scene.GetAllComponents<Mw2Gunship>().Any(),
+		// the first game has one of each at a time in the whole level
+		StreakKind.Airstrike => Scene.GetAllComponents<IW3.Cod4Airstrike>().Any(),
+		StreakKind.Support => Scene.GetAllComponents<IW3.Cod4Helicopter>().Any(),
 		StreakKind.Predator => Scene.GetAllComponents<Mw2Predator>().Any( p => p.Caller == caller ),
 		_ => false,
 	};
@@ -173,7 +177,7 @@ public sealed partial class IWWeapon
 		if ( _told is null || _toldAt > 2.5f || !Scene.Camera.IsValid() ) return;
 		var screen = Scene.Camera.ScreenRect.Size;
 		float unit = screen.y / 480f;
-		Mw2Text.Draw( Scene.Camera.Hud, _told, new Vector2( screen.x / 2, 115 * unit ), 0.375f * Mw2Text.MenuScale * unit, Color.White.WithAlpha( Math.Clamp( (2.5f - _toldAt) * 2, 0, 1 ) ), 0.5f );
+		Mw2Text.Draw( Scene.Camera.Hud, _told, new Vector2( screen.x / 2, 115 * unit ), 0.375f * Mw2Text.MenuScale * unit, Color.White.WithAlpha( Math.Clamp( (2.5f - _toldAt) * 2, 0, 1 ) ), 0.5f, plain: Streak.Game != Mw2Mount.GameIdent );
 	}
 
 	void DrawDark( float share )
@@ -278,6 +282,9 @@ static class StreakCalls
 			case StreakKind.Predator: Mw2Predator.Call( scene, caller, at, yaw ); break;
 			case StreakKind.Ac130: Mw2Gunship.Call( scene, caller, at ); break;
 			case StreakKind.Emp: Mw2Emp.Call( scene, caller ); break;
+			case StreakKind.Radar: IW3.Cod4Uav.Call( scene, caller, at ); break;
+			case StreakKind.Airstrike: IW3.Cod4Airstrike.Call( scene, caller, at ); break;
+			case StreakKind.Support: IW3.Cod4Helicopter.Call( scene, caller, at ); break;
 			case StreakKind.Nuke: Mw2Nuke.Call( scene, caller ); break;
 		}
 	}
