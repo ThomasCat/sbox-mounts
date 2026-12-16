@@ -58,6 +58,25 @@ public abstract partial class Zone
 	/// <summary>The panes of a level that can be broken.</summary>
 	public virtual List<GlassPane> ReadGlass( uint fxWorld ) => [];
 	public virtual FontData ReadFont( uint font ) => null;
+
+	/// <summary>Adds one letter of a font, which every version of the engine keeps alike.</summary>
+	protected void ReadGlyph( FontData font, uint at )
+	{
+		var glyph = new FontGlyph
+		{
+			Letter = (char)U16( at ),
+			Left = (sbyte)U8( at + 2 ),
+			Top = (sbyte)U8( at + 3 ),
+			Advance = U8( at + 4 ),
+			Width = U8( at + 5 ),
+			Height = U8( at + 6 ),
+			U0 = F32( at + 8 ),
+			V0 = F32( at + 12 ),
+			U1 = F32( at + 16 ),
+			V1 = F32( at + 20 ),
+		};
+		font.Glyphs.TryAdd( glyph.Letter, glyph );
+	}
 	public virtual VehicleSounds ReadVehicleSounds( uint vehicle ) => null;
 
 	// ---- the same in every game ----------------------------------------------------------------

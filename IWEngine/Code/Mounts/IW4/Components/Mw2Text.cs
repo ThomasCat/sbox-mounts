@@ -6,7 +6,7 @@ namespace IWEngine.IW4;
 
 /// <summary>
 /// Writes on the screen as the game does: in its fonts, at its sizes, with its colour codes and the shadow it puts behind
-/// words. Sizes are in pixels; the game lays its screen out 480 lines tall.
+/// words. It is Modern Warfare 2 that writes unless another game is given. Sizes are in pixels; the game lays its screen out 480 lines tall.
 /// </summary>
 static class Mw2Text
 {
@@ -22,7 +22,7 @@ static class Mw2Text
 	];
 
 	/// <summary>The plain font the game picks for a size, the way its menus do.</summary>
-	static FontData Pick( Mw2Mount mount, string named, float tall )
+	static FontData Pick( IWGameMount mount, string named, float tall )
 	{
 		float scale = tall / MenuScale;
 		return mount.GameFont( named ?? (scale <= 0.25f ? "smallFont" : scale < 0.4f ? "normalFont" : scale < 0.55f ? "bigFont" : "extraBigFont") );
@@ -44,11 +44,11 @@ static class Mw2Text
 	/// <summary>Writes lines of text down from a point.</summary>
 	/// <param name="tall">How tall a line is, in pixels.</param>
 	/// <param name="side">Which part of each line is at the point: 0 its start, 0.5 its middle, 1 its end.</param>
-	/// <param name="plain">Whether to leave the game's fonts out of it, for what is another game's.</param>
-	internal static void Draw( HudPainter hud, string text, Vector2 at, float tall, Color color, float side = 0, string font = null, bool plain = false )
+	/// <param name="mount">The game that writes.</param>
+	internal static void Draw( HudPainter hud, string text, Vector2 at, float tall, Color color, float side = 0, string font = null, IWGameMount mount = null )
 	{
 		if ( string.IsNullOrEmpty( text ) ) return;
-		var mount = plain ? null : Mw2Mount.Current;
+		mount ??= Mw2Mount.Current;
 		var lines = text.Split( '\n' );
 		if ( mount is null || Pick( mount, font, tall ) is not { } letters )
 		{
@@ -73,7 +73,7 @@ static class Mw2Text
 	}
 
 	/// <summary>One line, from where its writing line starts.</summary>
-	static void Line( HudPainter hud, Mw2Mount mount, FontData font, string line, Vector2 at, float scale, Color color, bool coloured )
+	static void Line( HudPainter hud, IWGameMount mount, FontData font, string line, Vector2 at, float scale, Color color, bool coloured )
 	{
 		var now = color;
 		for ( int i = 0; i < line.Length; i++ )
@@ -127,9 +127,11 @@ static class Mw2Text
 
 	/// <summary>One of the game's strings with the player's own keys in it, or what is given should the game not have it.</summary>
 	/// <param name="with">What goes where the string has its &amp;&amp;1, &amp;&amp;2 and so on.</param>
-	internal static string Say( string key, string otherwise, params string[] with )
+	internal static string Say( string key, string otherwise, params string[] with ) => Say( Mw2Mount.Current, key, otherwise, with );
+
+	internal static string Say( IWGameMount mount, string key, string otherwise, params string[] with )
 	{
-		var text = Mw2Mount.Current?.GameString( key ) ?? otherwise;
+		var text = mount?.GameString( key ) ?? otherwise;
 		for ( int i = 0; i < with.Length; i++ ) text = text.Replace( "&&" + (i + 1), with[i] );
 		while ( text.IndexOf( "[{", StringComparison.Ordinal ) is >= 0 and var open && text.IndexOf( "}]", open, StringComparison.Ordinal ) is > 0 and var close )
 			text = text[..open] + KeyFor( text[(open + 2)..close].Trim() ) + text[(close + 2)..];

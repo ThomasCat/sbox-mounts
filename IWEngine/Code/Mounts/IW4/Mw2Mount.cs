@@ -22,12 +22,9 @@ public sealed partial class Mw2Mount : IWGameMount
 	// the room the credits roll in is a level to the game, but there is nothing in it to see or play
 	protected override bool IsLevel( string path ) => !path.EndsWith( "/iw4_credits" );
 
-	protected override void Note( Zone zone, XAssetType type, uint address, string name ) => NoteWords( zone, type, address, name );
-
 	protected override void ForgetOwn()
 	{
 		Mw2Radar.Forget();
 		Mw2RideView.Forget();
-		ForgetWords();
 	}
 }

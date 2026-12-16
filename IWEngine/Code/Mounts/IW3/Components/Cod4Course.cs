@@ -1,3 +1,4 @@
+using Sandbox.Rendering;
 using System.Collections;
 
 namespace IWEngine.IW3;
@@ -299,25 +300,24 @@ public sealed class Cod4Course : Component, Component.IPressable
 	void Draw()
 	{
 		if ( Application.IsDedicatedServer || Now == Stage.Waiting || !Mine || Scene.Camera is not { } camera || !camera.IsValid() ) return;
-		float unit = camera.ScreenRect.Height / 480;
-		float y = 100;
-		void Line( string label, string value, Color color )
-		{
-			camera.Hud.DrawText( label?.TrimEnd() is { } words && words.EndsWith( '+' ) ? words + value : $"{label?.Trim()} {value}".Trim(), 20 * unit, color, new Vector2( camera.ScreenRect.Width - 24 * unit, y * unit ), TextFlag.RightTop );
-			y += 24;
-		}
+		var (mount, screen) = (IWGameMount.Of( GameIdent ), camera.ScreenRect.Size);
+		float unit = screen.y / 480;
+		// where and how the game writes it (get_countdown_hud in _hud_util.gsc)
+		float tall = 1.6f * 0.25f * IW4.Mw2Text.MenuScale * unit;
+		void Line( HudPainter hud, float y, string words ) =>
+			IW4.Mw2Text.Draw( hud, words, new Vector2( screen.x - 250 * unit, y * unit - tall / 2 ), tall, new Color( 0.8f, 1, 0.8f ), 0, "objectiveFont", mount );
 
-		// the game's clock is a pale yellow
-		var clock = new Color( 0.8f, 1, 0.8f );
 		switch ( Now )
 		{
-			case Stage.Running: Line( Word( 0 ), $"{(float)Since:0.0}", clock ); break;
+			case Stage.Running: Line( camera.Hud, 100, $"{Word( 0 )}{(float)Since:0.0}" ); break;
 			case Stage.Done:
-				Line( Word( 1 ), $"{Final:0.0}", clock );
-				if ( Bonus > 0 ) Line( Word( 2 ), $"{Bonus:0.0}", Color.White ); else Line( Word( 3 ), null, Color.White );
-				Line( Word( 4 ), $"{BestTime:0.0}", Color.White );
+				Line( camera.Hud, 85, Bonus > 0 ? $"{Word( 2 )}{Bonus:0.0}" : Word( 3 ) );
+				Line( camera.Hud, 100, $"{Word( 1 )}{Final:0.0}" );
+				Line( camera.Hud, 115, $"{Word( 4 )}{BestTime:0.0}" );
 				break;
-			case Stage.TooSlow: Line( Word( 5 ), null, new Color( 1, 0.5f, 0.4f ) ); break;
+			case Stage.TooSlow:
+				IW4.Mw2Text.Draw( camera.Hud, Word( 5 ), new Vector2( screen.x / 2, screen.y / 2 - 60 * unit ), tall, Color.White, 0.5f, mount: mount );
+				break;
 		}
 	}
 }

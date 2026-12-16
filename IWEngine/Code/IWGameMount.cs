@@ -57,8 +57,6 @@ public abstract partial class IWGameMount : BaseGameMount
 		return new( True( r ), True( g ), True( b ) );
 	}
 
-	/// <summary>Takes note of something a zone holds that only this game has a use for. Called for several zones at once.</summary>
-	protected virtual void Note( Zone zone, XAssetType type, uint address, string name ) { }
 	/// <summary>Lets go of what only this game keeps.</summary>
 	protected virtual void ForgetOwn() { }
 
@@ -243,7 +241,7 @@ public abstract partial class IWGameMount : BaseGameMount
 						if ( type == XAssetType.RawFile ) NoteNpcs( zone, name );
 						if ( type == XAssetType.RawFile && name?.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) != true ) continue;
 						if ( string.IsNullOrEmpty( name ) || name[0] == ',' ) continue;
-						Note( zone, type, address, name );
+						NoteWords( zone, type, address, name );
 						if ( type == XAssetType.Font ) continue;
 						if ( type == XAssetType.Vehicle )
 						{
@@ -612,6 +610,7 @@ public abstract partial class IWGameMount : BaseGameMount
 		_goggles = null;
 
 		ForgetNpcs();
+		ForgetWords();
 		ForgetOwn();
 	}
 }

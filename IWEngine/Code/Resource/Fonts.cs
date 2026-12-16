@@ -1,10 +1,10 @@
 using IWEngine.Formats;
 using System.Collections.Concurrent;
 
-namespace IWEngine.IW4;
+namespace IWEngine;
 
 /// <summary>The game's fonts and the words it puts on the screen with them.</summary>
-public sealed partial class Mw2Mount
+public abstract partial class IWGameMount
 {
 	/// <summary>What the strings that are kept begin with.</summary>
 	static readonly string[] KeptStrings = ["MP_", "SENTRY_", "PLATFORM_", "AC130_", "SPLASHES_DESTROYED_INSERTION"];
@@ -22,7 +22,7 @@ public sealed partial class Mw2Mount
 	/// <summary>Keeps a font or a string that is wanted for the screen. Called for several zones at once.</summary>
 	void NoteWords( Zone zone, XAssetType type, uint address, string name )
 	{
-		if ( type == XAssetType.Font && zone.ReadFont( address ) is { } font ) _fonts.TryAdd( name, font );
+		if ( type == XAssetType.Font && zone.ReadFont( address ) is { Image: not null } font ) _fonts.TryAdd( name, font );
 		if ( type == XAssetType.Localize && KeptStrings.Any( k => name.StartsWith( k, StringComparison.Ordinal ) ) && zone.IsValid( zone.U32( address ) ) )
 			_strings.TryAdd( name, zone.String( zone.U32( address ) ) );
 	}

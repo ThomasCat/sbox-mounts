@@ -177,7 +177,7 @@ public sealed partial class IWWeapon
 		if ( _told is null || _toldAt > 2.5f || !Scene.Camera.IsValid() ) return;
 		var screen = Scene.Camera.ScreenRect.Size;
 		float unit = screen.y / 480f;
-		Mw2Text.Draw( Scene.Camera.Hud, _told, new Vector2( screen.x / 2, 115 * unit ), 0.375f * Mw2Text.MenuScale * unit, Color.White.WithAlpha( Math.Clamp( (2.5f - _toldAt) * 2, 0, 1 ) ), 0.5f, plain: Streak.Game != Mw2Mount.GameIdent );
+		Mw2Text.Draw( Scene.Camera.Hud, _told, new Vector2( screen.x / 2, 115 * unit ), 0.375f * Mw2Text.MenuScale * unit, Color.White.WithAlpha( Math.Clamp( (2.5f - _toldAt) * 2, 0, 1 ) ), 0.5f, mount: IWGameMount.Of( Streak.Game ) );
 	}
 
 	void DrawDark( float share )

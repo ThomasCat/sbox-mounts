@@ -77,6 +77,7 @@ public sealed class Mw2TargetMap : Component, PlayerController.IEvents
 		var screen = Scene.Camera.ScreenRect.Size;
 		var hud = _screen.Begin( Scene.Camera );
 		float unit = screen.y / 480f;
+		if ( mount.Engine < 4 ) { DrawFirst( hud, mount, screen, unit ); return; }
 		hud.DrawRect( new Rect( 0, 0, screen.x, screen.y ), Color.Black );
 		if ( mount.MaterialImage( "ac130_overlay_grain" ) is { } grain )
 			for ( float y = 0; y < screen.y; y += 256 * unit )
@@ -102,9 +103,7 @@ public sealed class Mw2TargetMap : Component, PlayerController.IEvents
 
 		// where it comes down
 		var mark = On( _at );
-		// the first game's mark is as wide on the ground as its script says is dangerous
-		bool first = mount.Engine < 4;
-		float size = first ? 2 * IW3.Cod4Airstrike.MarkRadius / _map.Width * sheet.Width : 68 * unit;
+		float size = 68 * unit;
 		if ( mount.MaterialImage( "map_artillery_selector" ) is { } selector ) hud.DrawTexture( selector, new Rect( mark.x - size / 2, mark.y - size / 2, size, size ) );
 		else hud.DrawCircle( mark, new Vector2( size ), Color.Red.WithAlpha( 0.4f ) );
 		if ( _streak.Turns && mount.MaterialImage( "map_location_selector_arrow" ) is { } arrow )
@@ -116,11 +115,63 @@ public sealed class Mw2TargetMap : Component, PlayerController.IEvents
 			hud.SetMatrix( Matrix.Identity );
 		}
 
-		Mw2Text.Draw( hud, _streak.Title, new Vector2( screen.x / 2, 12 * unit ), 24 * unit, Color.White, 0.5f, Mw2Text.Heading, first );
+		Mw2Text.Draw( hud, _streak.Title, new Vector2( screen.x / 2, 12 * unit ), 24 * unit, Color.White, 0.5f, Mw2Text.Heading );
 		float small = 0.4f * Mw2Text.MenuScale * unit;
 		var how = _streak.Turns ? Mw2Text.Say( "PLATFORM_USE_BUTTONLOOK_TO_AIM", "Hold ^3[Right Mouse]^7 to aim" ) : Mw2Text.Say( "PLATFORM_USE_BUTTONMOVE_TO_POSITION", "Use the mouse to position" );
-		Mw2Text.Draw( hud, how, new Vector2( screen.x / 2, sheet.Bottom + 4 * unit ), small, Color.White, 0.5f, plain: first );
-		Mw2Text.Draw( hud, Mw2Text.Say( "PLATFORM_PRESS_BUTTON_TO_CONFIRM_TARGET", "Press ^3[Left Mouse]^7 to confirm target" ), new Vector2( screen.x / 2, sheet.Bottom + 24 * unit ), small, Color.White, 0.5f, plain: first );
+		Mw2Text.Draw( hud, how, new Vector2( screen.x / 2, sheet.Bottom + 4 * unit ), small, Color.White, 0.5f );
+		Mw2Text.Draw( hud, Mw2Text.Say( "PLATFORM_PRESS_BUTTON_TO_CONFIRM_TARGET", "Press ^3[Left Mouse]^7 to confirm target" ), new Vector2( screen.x / 2, sheet.Bottom + 24 * unit ), small, Color.White, 0.5f );
+	}
+
+	/// <summary>
+	/// The first game's screen, its menu "fullscreenmap": only the map itself in the middle of the view, which goes on being
+	/// seen round it and through it.
+	/// </summary>
+	void DrawFirst( HudPainter hud, IWGameMount mount, Vector2 screen, float unit )
+	{
+		const float side = 400, border = 2;
+		float most = MathF.Max( _map.Width, _map.Height );
+		var size = new Vector2( _map.Width, _map.Height ) / most * side * unit - 2 * border * unit;
+		var sheet = new Rect( (screen - size) / 2, size );
+		if ( _map.Picture is { } picture ) hud.DrawTexture( picture, sheet );
+
+		Vector2 On( Vector2 at ) => new( sheet.Left + at.x * sheet.Width, sheet.Top + at.y * sheet.Height );
+
+		// the mark is as wide on the ground as the script says is dangerous
+		var mark = On( _at );
+		float wide = 2 * IW3.Cod4Airstrike.MarkRadius / _map.Width * sheet.Width;
+		if ( mount.MaterialImage( "map_artillery_selector" ) is { } selector )
+		{
+			hud.SetBlendMode( BlendMode.Lighten );
+			hud.DrawTexture( selector, new Rect( mark.x - wide / 2, mark.y - wide / 2, wide, wide ) );
+			hud.SetBlendMode( BlendMode.Normal );
+		}
+
+		if ( Mw2Uav.Sweeps( Scene, _player.GameObject ) && mount.MaterialImage( "compassping_enemy" ) is { } ping )
+			foreach ( var enemy in StreakWorld.Enemies( Scene, _player.GameObject ) )
+				hud.DrawTexture( ping, new Rect( On( Inside( _map.ToMap( enemy.WorldPosition ) ) ) - 7.5f * unit, 15 * unit ) );
+
+		if ( mount.MaterialImage( "compassping_player" ) is { } arrow )
+		{
+			var at = On( Inside( _map.ToMap( _player.WorldPosition ) ) );
+			var way = _map.ToMap( _player.WorldPosition + _player.EyeAngles.WithPitch( 0 ).Forward * 100 ) - _map.ToMap( _player.WorldPosition );
+			hud.SetMatrix( Matrix.CreateRotationZ( MathF.Atan2( way.x, -way.y ).RadianToDegree() ) * Matrix.CreateTranslation( new Vector3( at.x, at.y, 0 ) ) );
+			hud.DrawTexture( arrow, new Rect( -10 * unit, -10 * unit, 20 * unit, 20 * unit ) );
+			hud.SetMatrix( Matrix.Identity );
+		}
+
+		// the border's picture: a thin black line, and the shadow it throws down and to the right
+		float line = 0.5f * unit, shade = 1.5f * unit;
+		void Strip( HudPainter hud, float x, float y, float w, float h, float alpha ) => hud.DrawRect( new Rect( x, y, w, h ), Color.Black.WithAlpha( alpha ) );
+		Strip( hud, sheet.Left, sheet.Top, sheet.Width, line, 1 );
+		Strip( hud, sheet.Left, sheet.Bottom - line, sheet.Width, line, 1 );
+		Strip( hud, sheet.Left, sheet.Top, line, sheet.Height, 1 );
+		Strip( hud, sheet.Right - line, sheet.Top, line, sheet.Height, 1 );
+		Strip( hud, sheet.Right, sheet.Top + shade, shade, sheet.Height, 0.47f );
+		Strip( hud, sheet.Left + shade, sheet.Bottom, sheet.Width - shade, shade, 0.47f );
+
+		float tall = 0.4f * Mw2Text.MenuScale * unit;
+		var how = Mw2Text.Say( mount, "PLATFORM_PRESS_TO_SET_AIRSTRIKE", "Press Fire to set Air Strike location" );
+		Mw2Text.Draw( hud, how, new Vector2( screen.x / 2 + 10 * unit, screen.y / 2 - 160 * unit - tall ), tall, Color.White, 0.5f, mount: mount );
 	}
 
 	protected override void OnDestroy()
