@@ -1,7 +1,7 @@
 // HEADER: Description = "Call of Duty water: a simulated sea's reflections over what lies beneath";
 // Both games' water (wc_water), which their shaders draw the same way but for how light is kept: Call of Duty 4 works in
 // stored colour, Modern Warfare 2 in true brightness. The height of the waves comes from Waves.cs, which runs the games'
-// own simulation. How far the water can be seen into is in the level's vertices: their alpha thins it out to nothing
+// own simulation ahead of time. How far the water can be seen into is in the level's vertices: their alpha thins it out to nothing
 // along a shore.
 
 #include "sbox/pass.slangh"
@@ -51,11 +51,11 @@ StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 
 BoolAttribute( renderbackfaces, F_RENDER_BACKFACES != 0 );
 
-// the height of the waves, a level to each slice and each half as fine as the one before it
-Texture3D g_tWaves < SrgbRead( false ); >;
-SamplerState g_sWaves < Filter( MIN_MAG_MIP_LINEAR ); AddressU( WRAP ); AddressV( WRAP ); AddressW( CLAMP ); >;
-// how many points across the waves are, and how many levels they have
-float2 g_vWavesSize < Default2( 64, 6 ); >;
+// the height of the waves, a picture of them after another
+Texture2DArray g_tWaves < SrgbRead( false ); >;
+SamplerState g_sWaves < Filter( MIN_MAG_MIP_LINEAR ); AddressU( WRAP ); AddressV( WRAP ); >;
+// how many points across the waves are, how many levels of detail they have, and how many pictures, all and in a second
+float4 g_vWavesShape < Default4( 1, 1, 1, 0 ); >;
 
 SamplerState g_sCube < Filter( MIN_MAG_MIP_LINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); AddressW( CLAMP ); >;
 TextureCube g_tProbe < SrgbRead( false ); >;
@@ -88,9 +88,13 @@ float3 Fogged( float3 world, float2 screen, float3 color )
 	return ApplyVolumetricFog( ToLinear( lerp( ToStored( color ), ToStored( fog.rgb ), fog.a * Fog::GetWeight() ) ), world, screen );
 }
 
+/// <summary>The height of the waves now, between the two pictures of them either side of it.</summary>
 float Height( float2 uv, float level )
 {
-	return g_tWaves.SampleLevel( g_sWaves, float3( uv, ( clamp( level, 0, g_vWavesSize.y - 1 ) + 0.5 ) / g_vWavesSize.y ), 0 ).r;
+	float now = fmod( g_flTime * g_vWavesShape.w, g_vWavesShape.z ), picture = floor( now );
+	float next = picture + 1 < g_vWavesShape.z ? picture + 1 : 0;
+	level = clamp( level, 0, g_vWavesShape.y - 1 );
+	return lerp( g_tWaves.SampleLevel( g_sWaves, float3( uv, picture ), level ).r, g_tWaves.SampleLevel( g_sWaves, float3( uv, next ), level ).r, now - picture );
 }
 
 /// <summary>
@@ -149,7 +153,7 @@ void KeepNoReflections()
 	// How many of the waves' points a pixel covers says how fine a level to read. Seen along its surface a pixel covers
 	// far more of them one way than the other; this goes between the two, and leans towards fine.
 	float2 uv = i.vTextureCoords.xy;
-	float2 across = ddx( uv ) * g_vWavesSize.x, down = ddy( uv ) * g_vWavesSize.x;
+	float2 across = ddx( uv ) * g_vWavesShape.x, down = ddy( uv ) * g_vWavesShape.x;
 	float level = 0.5 * log2( max( length( across ) * length( down ), 0.00000001 ) ) - 0.5;
 
 	// a tall wave stands in front of what is behind it

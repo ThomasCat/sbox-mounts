@@ -151,10 +151,10 @@ public abstract partial class IWGameMount
 		material.Set( "g_flStored", LightsTruly ? 0f : 1f );
 		if ( data.WaterColor is { } color ) material.Set( "g_vWaterColor", new Vector3( color[0], color[1], color[2] ) );
 		if ( data.EnvMapParms is { } env ) material.Set( "g_vEnvMapParms", new Vector4( env[0], env[1], env[2], env[3] ) );
-		if ( Waves.For( path, data.Waves ) is { } waves )
+		if ( data.Waves is { } waves )
 		{
-			material.Set( "g_tWaves", waves.Texture );
-			material.Set( "g_vWavesSize", waves.Shape );
+			material.Set( "g_tWaves", Waves.Of( waves ) );
+			material.Set( "g_vWavesShape", Waves.Shape( waves ) );
 		}
 		else material.Set( "g_tWaves", Waves.Flat );
 		return material;
