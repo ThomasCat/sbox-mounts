@@ -43,7 +43,8 @@ public sealed class Mw2MapInfo : Component
 		var info = new GameObject( true, "map info" ).AddComponent<Mw2MapInfo>();
 		info.Map = map;
 		(info.CornerA, info.CornerB) = (corners[0], corners[1]);
-		info.NorthYaw = (MapLoader.Floats( worldspawn.GetValueOrDefault( "northyaw" ), 1 ) ?? [90])[0];
+		// up is along the first axis to the games where a level does not say
+		info.NorthYaw = (MapLoader.Floats( worldspawn.GetValueOrDefault( "northyaw" ), 1 ) ?? [0])[0];
 		info.JetHeight = byName["airstrikeheight"].Select( At ).FirstOrDefault().z;
 		foreach ( var start in byName["heli_start"] )
 		{
@@ -103,6 +104,8 @@ sealed class Overhead
 			var across = info.CornerA - info.CornerB;
 			map.Width = MathF.Max( MathF.Abs( across.Dot( map.East ) ), 1 );
 			map.Height = MathF.Max( MathF.Abs( across.Dot( map.North ) ), 1 );
+			// the games' maps are square, and reach as far past the corners as that takes (_compass.gsc)
+			map.Width = map.Height = MathF.Max( map.Width, map.Height );
 			map.Picture = mount.LoadImage( "compass_map_" + info.Map ) ?? mount.MaterialImage( "compass_map_" + info.Map );
 			if ( map.Picture is not null ) return map;
 		}
