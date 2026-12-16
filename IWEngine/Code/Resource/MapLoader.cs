@@ -596,6 +596,9 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		fog.SkyAffect = 0;
 	}
 
+	/// <summary>The furthest the game draws what is too slight to cast a shadow worth having.</summary>
+	const float SlightReach = 3500;
+
 	void BuildStaticModels( WorldData world )
 	{
 		if ( world.StaticModels.Count == 0 ) return;
@@ -623,7 +626,11 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 				IWProps.Build( go, Host.Ident, PropKind.Vehicle, mended, inst.Model, false, movable: false );
 				continue;
 			}
-			go.AddComponent<ModelRenderer>().Model = model;
+			var renderer = go.AddComponent<ModelRenderer>();
+			renderer.Model = model;
+			// What the game stops drawing a little way off is grass, flowers and stones. The one shadow worth having from
+			// such a thing falls on the ground under it, and the ground's shade is baked: it casts none here.
+			if ( ModelBuild.Reach( model ) is > 0 and <= SlightReach ) renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			if ( !breaks ) continue;
 			go.NetworkMode = NetworkMode.Object;
 			go.Tags.Add( IWMapCollision.ModelTag );

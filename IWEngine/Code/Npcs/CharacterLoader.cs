@@ -51,10 +51,8 @@ sealed class CharacterLoader( string character ) : ResourceLoader<IWGameMount>
 			builder.AddBone( bone.Name, bone.Bind.Position, bone.Bind.Rotation, boxes[i], bone.Parent >= 0 ? rig.Bones[bone.Parent].Name : null );
 		}
 		for ( int i = 0; i < levels.Count; i++ )
-		{
 			ModelBuild.AddMeshes( Host, builder, levels[i], levels.Count > 1 ? i : -1, true );
-			if ( i > 0 ) builder.WithLodDistance( i, cuts[i - 1] );
-		}
+		ModelBuild.SetDistances( builder, cuts, levels.Count );
 
 		AddHitboxes( builder, rig, boxes );
 		int eye = rig.Find( "tag_eye" );

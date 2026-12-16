@@ -165,15 +165,72 @@ static class ModelBuild
 		bool skinned = data.Bones.Count > 1;
 		if ( skinned ) AddBones( builder, data.Bones, data.Lods.SelectMany( l => l.Surfaces ) );
 
-		// a detail level takes over where the one before it ends
-		for ( int i = 0; i < data.Lods.Count; i++ )
-		{
-			AddMeshes( host, builder, data.Lods[i].Surfaces, data.Lods.Count > 1 ? i : -1, skinned );
-			if ( i > 0 ) builder.WithLodDistance( i, data.Lods[i - 1].Distance );
-		}
+		// A detail level takes over where the one before it ends, and past the last the game draws nothing at all: a
+		// clump of grass is gone two thousand units off, a tree never.
+		int levels = data.Lods.Count;
+		float end = data.Lods[^1].Distance;
+		bool ends = levels < MostLevels && end > 0 && end < Forever;
+		for ( int i = 0; i < levels; i++ )
+			AddMeshes( host, builder, data.Lods[i].Surfaces, levels > 1 || ends ? i : -1, skinned );
+		if ( ends ) AddNothing( host, builder, data.Lods[^1].Surfaces, levels, skinned );
+		SetDistances( builder, data.Lods.Select( l => l.Distance ).ToList(), ends ? levels + 1 : levels );
 
 		AddCollision( builder, zone, address );
-		return builder.Create();
+		var model = builder.Create();
+		if ( ends && model is not null ) _reach.AddOrUpdate( model, end );
+		return model;
+	}
+
+	/// <summary>
+	/// What one of the game's detail distances is to the engine. The game switches by distance, the engine by how wide the
+	/// thing is on screen: on a screen 1920 across with a view some 88 degrees wide the two agree at a twentieth. A wider
+	/// screen or a narrower view carries every level further, as the game's own zoom does, and so does a larger copy.
+	/// </summary>
+	public const float DetailScale = 1 / 20f;
+
+	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Model, object> _reach = new();
+
+	/// <summary>How far off the game stops drawing a model made here at its own size, or 0 where it never does.</summary>
+	public static float Reach( Model model ) => model is not null && _reach.TryGetValue( model, out var reach ) ? (float)reach : 0;
+
+	/// <summary>The engine's most detail levels.</summary>
+	const int MostLevels = 8;
+
+	/// <summary>The distance the game gives a level that never ends.</summary>
+	const float Forever = 100000;
+
+	/// <summary>
+	/// Sets where each of a model's levels takes over from the one before, given where each of the game's ends. The
+	/// engine has eight whether or not a model does, and tries them all: the ones left over are put out of reach.
+	/// </summary>
+	public static void SetDistances( ModelBuilder builder, IReadOnlyList<float> ends, int levels )
+	{
+		for ( int i = 1; i < MostLevels; i++ )
+		{
+			float end = i <= ends.Count ? ends[i - 1] : 0;
+			builder.WithLodDistance( i, i < levels && end > 0 && end < Forever ? end * DetailScale : 1e9f );
+		}
+	}
+
+	/// <summary>
+	/// Adds a detail level with nothing to see in it: one triangle too small to cover a pixel, since a level has to
+	/// hold something. It takes a material the model already has.
+	/// </summary>
+	static void AddNothing( IWGameMount host, ModelBuilder builder, List<SurfaceData> surfaces, int lod, bool skinned )
+	{
+		var surface = surfaces.FirstOrDefault( s => s.VertexCount > 0 && host.GetMaterialData( s.Material ?? "" ) is not { IsSky: true } and not { IsHidden: true } );
+		if ( surface is null ) return;
+
+		var at = new Vector3( surface.Positions[0], surface.Positions[1], surface.Positions[2] );
+		Vector3[] corners = [at, at + Vector3.Forward * 0.004f, at + Vector3.Left * 0.004f];
+		var mesh = new Mesh( host.LoadMaterial( surface.Material ?? "" ) );
+		if ( skinned )
+			mesh.CreateVertexBuffer( 3, corners.Select( c => new IwSkinVertex { Position = c, Normal = Vector3.Up, Tangent = new Vector4( 1, 0, 0, 1 ), Color = new Color32( 255, 255, 255, 255 ), BlendWeights = new Color32( 255, 0, 0, 0 ) } ).ToList() );
+		else
+			mesh.CreateVertexBuffer( 3, corners.Select( c => new IwVertex { Position = c, Normal = Vector3.Up, Tangent = new Vector4( 1, 0, 0, 1 ), Color = new Color32( 255, 255, 255, 255 ) } ).ToList() );
+		mesh.CreateIndexBuffer( 3, new List<int> { 0, 1, 2 } );
+		mesh.Bounds = BBox.FromPoints( corners );
+		builder.AddMesh( mesh, lod );
 	}
 
 	public static Rotation ToRotation( float[] q ) => new( q[0], q[1], q[2], q[3] );
