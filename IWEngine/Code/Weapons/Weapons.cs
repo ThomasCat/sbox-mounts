@@ -30,8 +30,14 @@ public abstract partial class IWGameMount
 		"idle", "idle_empty", "fire", "fire_last", "rechamber", "reload", "reload_empty", "reload_start", "reload_end",
 		"raise", "raise_first", "drop", "sprint_in", "sprint_loop", "sprint_out", "melee", "melee_charge", "quick_raise", "quick_drop",
 		"ads_up", "ads_down", "ads_fire", "ads_fire_last", "ads_rechamber", "nvg_on", "nvg_off",
-		"hold_fire", "detonate",
+		"hold_fire", "detonate", "alt_raise", "alt_drop",
 	];
+
+	/// <summary>
+	/// The name an animation of a launcher's has with no rocket in it. Those it is fired and reloaded with have their own
+	/// moments for the rocket to go and come back, and the idle for an empty one has none.
+	/// </summary>
+	internal static string EmptyRole( string role ) => role is "fire" or "fire_last" or "ads_fire" or "ads_fire_last" or "reload" or "reload_empty" or "idle_empty" ? null : role + "_norocket";
 
 	/// <summary>
 	/// What the multiplayer game has to throw by hand. Its other weapons of the kind are for calling things in and for its
@@ -49,17 +55,37 @@ public abstract partial class IWGameMount
 	static readonly HashSet<string> Stands = new( StringComparer.OrdinalIgnoreCase ) { "brick_blaster_mp", "artillery_mp", "destructible_car", "location_selector_mp" };
 
 	/// <summary>
-	/// Guns that fire bullets can be used, and what is thrown. Where the single player and multiplayer games both have a weapon, the
+	/// The launchers that are weapons of their own. The rest of the kind are what aircraft fire, guided ones that need
+	/// something to lock on to, and copies for moments of the campaign.
+	/// </summary>
+	static readonly HashSet<string> RocketLaunchers = new( StringComparer.OrdinalIgnoreCase ) { "rpg_mp", "at4" };
+
+	/// <summary>The grenade launcher a rifle has for its other mode, or null. It is never offered by itself.</summary>
+	internal WeaponData LauncherOf( WeaponData w ) =>
+		w is { Kind: WeaponKind.Bullet } && GetWeaponData( w.AltWeapon ) is { Launched.Flight.Rocket: false, Inventory: WeaponInventory.AltMode, ClipSize: > 0 } alt && Shows( alt ) ? alt : null;
+
+	/// <summary>
+	/// The hands that hold a weapon. The campaign's weapons leave theirs to the level; its launcher gets the ones the
+	/// multiplayer game's weapons have.
+	/// </summary>
+	internal static string HandsOf( WeaponData w ) => w.HandModel ?? (RocketLaunchers.Contains( w.Name ?? "" ) ? "viewmodel_base_viewhands" : null);
+
+	/// <summary>Whether the models and animations it takes to hold and fire a weapon are all there.</summary>
+	bool Shows( WeaponData w ) =>
+		Has( XAssetType.XModel, w.GunModel ) && Has( XAssetType.XModel, HandsOf( w ) ) && Has( XAssetType.XModel, w.WorldModel ) && w.Anims.ContainsKey( "idle" ) && w.Anims.ContainsKey( "fire" );
+
+	/// <summary>
+	/// Guns that fire bullets can be used, two launchers of rockets, and what is thrown. Where the single player and multiplayer games both have a weapon, the
 	/// multiplayer one is offered.
 	/// </summary>
 	bool IsUsable( WeaponData w )
 	{
 		if ( w.Thrown is not null ) { if ( !Thrown.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Thrown.Model ) ) return false; }
+		else if ( w.Launched is not null ) { if ( !RocketLaunchers.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Launched.Model ) ) return false; }
 		else if ( w.Kind != WeaponKind.Bullet || w.Inventory != WeaponInventory.Primary || w.ClipSize <= 0 ) return false;
 		else if ( w.Class is WeaponClass.Turret or WeaponClass.NonPlayer or WeaponClass.Item or WeaponClass.Grenade or WeaponClass.RocketLauncher ) return false;
 		if ( string.IsNullOrEmpty( w.Name ) || Stands.Contains( w.Name ) || w.Name.StartsWith( "defaultweapon", StringComparison.OrdinalIgnoreCase ) ) return false;
-		if ( !Has( XAssetType.XModel, w.GunModel ) || !Has( XAssetType.XModel, w.HandModel ) || !Has( XAssetType.XModel, w.WorldModel ) ) return false;
-		if ( !w.Anims.ContainsKey( "idle" ) || !w.Anims.ContainsKey( "fire" ) ) return false;
+		if ( !Shows( w ) ) return false;
 		return w.Name.EndsWith( "_mp", StringComparison.OrdinalIgnoreCase ) || !_weaponData.ContainsKey( w.Name + "_mp" );
 	}
 
@@ -78,6 +104,7 @@ public abstract partial class IWGameMount
 	void MountWeapons( MountContext context )
 	{
 		var ammo = new Dictionary<string, (string Title, int Max)>();
+		var launchers = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var w in _weaponData.Values.OrderBy( w => w.Name, StringComparer.OrdinalIgnoreCase ) )
 		{
 			if ( !IsUsable( w ) ) continue;
@@ -85,7 +112,16 @@ public abstract partial class IWGameMount
 			var pickup = new WeaponPickupLoader( w.Name );
 			pickup.Tags.Add( "weapon" );
 			context.Add( ResourceType.PrefabFile, PickupPath( w.Name ), pickup );
+			AddAmmo( w );
 
+			// a rifle's launcher is seen in the hands, but is not something to pick up
+			if ( LauncherOf( w ) is not { } launcher ) continue;
+			AddAmmo( launcher );
+			if ( launchers.Add( launcher.Name ) ) context.Add( ResourceType.Model, ViewModelPath( launcher.Name ), new ViewModelLoader( launcher.Name ) );
+		}
+
+		void AddAmmo( WeaponData w )
+		{
 			var ident = AmmoIdent( w.AmmoName );
 			int max = Math.Max( w.MaxAmmo, ammo.TryGetValue( ident, out var known ) ? known.Max : 0 );
 			ammo[ident] = (w.Thrown is null ? w.AmmoName ?? "Bullets" : WeaponTitle( w ), max);

@@ -9,7 +9,7 @@ namespace IWEngine;
 /// </summary>
 sealed class ViewModelLoader( string weaponName ) : ResourceLoader<IWGameMount>
 {
-	const string AttachBone = "tag_weapon", KnifeBone = "tag_knife_attach", GogglesBone = "tag_gasmask";
+	const string AttachBone = "tag_weapon", KnifeBone = "tag_knife_attach", GogglesBone = "tag_gasmask", RocketBone = "tag_clip";
 	/// <summary>An animation that moves a part further than this is broken.</summary>
 	const float FarthestMove = 10000;
 
@@ -32,7 +32,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<IWGameMount>
 	{
 		var weapon = Host.GetWeaponData( weaponName );
 		if ( weapon is null ) return null;
-		if ( !Host.Find( XAssetType.XModel, weapon.HandModel, out var zone, out var address ) ) return null;
+		if ( !Host.Find( XAssetType.XModel, IWGameMount.HandsOf( weapon ), out var zone, out var address ) ) return null;
 		var hands = zone.ReadModel( address );
 		if ( !Host.Find( XAssetType.XModel, weapon.GunModel, out zone, out address ) ) return null;
 		var gun = zone.ReadModel( address );
@@ -47,6 +47,10 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<IWGameMount>
 		surfaces.AddRange( Join( bones, gun, Math.Max( 0, bones.FindIndex( b => b.Name == AttachBone ) ) ) );
 		var knife = Extra( Host.Find( XAssetType.XModel, weapon.KnifeModel, out zone, out address ) ? zone.ReadModel( address ) : null, KnifeBone );
 		var goggles = Extra( Host.Goggles, GogglesBone );
+		var loaded = Host.Find( XAssetType.XModel, weapon.RocketModel, out zone, out address ) ? zone.ReadModel( address ) : null;
+		// the rocket's bone has the name of the one that holds it, and needs its own to be hidden by
+		foreach ( var b in loaded?.Bones ?? [] ) b.Name = "rocket_" + b.Name;
+		var rocket = Extra( loaded, RocketBone );
 
 		HashSet<string> Extra( XModelData part, string at )
 		{
@@ -80,12 +84,22 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<IWGameMount>
 			var away = new HashSet<string>( hidden, StringComparer.OrdinalIgnoreCase );
 			if ( role is not ("melee" or "melee_charge") ) away.UnionWith( knife );
 			// once over the eyes the goggles are looked through, behind a view gone black, and are not seen again until it is back
-			Bake( builder, role, IWGameMount.AnimDuration( weapon, role, anim ), anim, bones, null, ( bone, time ) => away.Contains( bone ) || role == "fire" && time >= left && held.Contains( bone ) || goggles.Contains( bone ) && role switch
+			float duration = IWGameMount.AnimDuration( weapon, role, anim );
+			bool Hidden( string bone, float time ) => away.Contains( bone ) || role == "fire" && time >= left && held.Contains( bone ) || goggles.Contains( bone ) && role switch
 			{
 				"nvg_on" => time > weapon.GogglesOnBlack,
 				"nvg_off" => time < weapon.GogglesOffBlack,
 				_ => true,
+			};
+			Bake( builder, role, duration, anim, bones, null, ( bone, time ) => Hidden( bone, time ) || rocket.Contains( bone ) && role switch
+			{
+				"fire" or "fire_last" or "ads_fire" or "ads_fire_last" or "idle_empty" => true,
+				"reload" or "reload_empty" => time < weapon.RocketShownTime,
+				_ => false,
 			} );
+			// and again with nothing in the launcher, for whatever else is done while it is empty
+			if ( rocket.Count > 0 && IWGameMount.EmptyRole( role ) is { } empty )
+				Bake( builder, empty, duration, anim, bones, null, ( bone, time ) => Hidden( bone, time ) || rocket.Contains( bone ) );
 		}
 		return builder.Create();
 	}
@@ -171,7 +185,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<IWGameMount>
 	{
 		float rate = Math.Max( 1, anim.FrameCount ) / duration;
 		var animation = builder.AddAnimation( role, rate )
-			.WithLooping( role is "idle" or "idle_empty" or "sprint_loop" );
+			.WithLooping( role is "idle" or "idle_empty" or "sprint_loop" or "idle_norocket" or "sprint_loop_norocket" );
 
 		for ( int frame = 0; frame <= anim.FrameCount; frame++ )
 		{

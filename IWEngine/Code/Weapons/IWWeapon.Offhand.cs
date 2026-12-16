@@ -23,6 +23,8 @@ public sealed partial class IWWeapon
 	// for a grenade: the key that threw it, and the weapon that comes back after it
 	string _offhandKey;
 	IWWeapon _backTo;
+	// being put away only for that
+	bool _awayForGrenade;
 
 	/// <summary>For a grenade, whether it is out only to be thrown by its key.</summary>
 	internal bool OffhandThrow => _backTo.IsValid();
@@ -40,7 +42,9 @@ public sealed partial class IWWeapon
 			_toThrow = null;
 			if ( !grenade.IsValid() || Inventory is not { } inventory || grenade.Inventory != inventory ) return false;
 			(grenade._backTo, grenade._offhandKey) = (this, _offhandKey);
+			_awayForGrenade = true;
 			inventory.Switch( grenade );
+			_awayForGrenade = false;
 			if ( inventory.ActiveItem == grenade )
 			{
 				// this was still at work when it was put away: nothing more from it this frame

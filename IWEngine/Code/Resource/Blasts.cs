@@ -46,6 +46,11 @@ public abstract partial class IWGameMount
 		if ( Application.IsDedicatedServer ) return;
 		LoadModel( thrown.Model );
 		GetEffect( thrown.BlastEffect );
+		if ( thrown.Flight is { } flight )
+		{
+			GetEffect( flight.Trail );
+			GetEffect( flight.DudEffect );
+		}
 		if ( thrown.ImpactRow < 0 ) return;
 		foreach ( var surface in (string[])["default", "concrete", "dirt", "metal", "wood"] )
 			GetEffect( ImpactEffect( thrown.ImpactRow, IWSurface.Index( surface ) ) );

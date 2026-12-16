@@ -9,7 +9,7 @@ namespace IWEngine;
 /// the effects runners carry are made as they spawn.
 /// </summary>
 [Alias( "IW3.Cod4Fx", "Cod4Fx" )]
-public sealed class IWFx : Component
+public sealed partial class IWFx : Component
 {
 	/// <summary>
 	/// How far the distances an effect goes by reach, against the game's own: the range of the camera its elements spawn
@@ -41,6 +41,10 @@ public sealed class IWFx : Component
 		/// <summary>The effect whose runner started this one, if one did.</summary>
 		internal Instance Parent;
 		public bool Done { get; internal set; }
+		/// <summary>The trails it leaves as it moves, how far it has gone, and where it last was.</summary>
+		internal List<Trail> Trails;
+		internal float Distance;
+		internal Transform? Last;
 
 		/// <summary>Stops the effect spawning; what it spawned lives out its life.</summary>
 		public void Stop() => Stopped = true;
@@ -245,6 +249,7 @@ public sealed class IWFx : Component
 		} );
 
 		ShareLights( camera );
+		foreach ( var instance in _instances ) TrimTrails( instance );
 
 		// an effect is done when it spawns no more and nothing it spawned lives
 		foreach ( var instance in _instances )
@@ -295,6 +300,7 @@ public sealed class IWFx : Component
 
 		// looping elements spawn every interval from the start; those whose life is already over are passed by
 		if ( instance.Stopped ) return;
+		LeaveTrails( instance, now, camera );
 		for ( int e = 0; e < def.LoopingCount && e < def.Elems.Length; e++ )
 		{
 			var elem = def.Elems[e];
@@ -314,18 +320,23 @@ public sealed class IWFx : Component
 
 	void Spawn( Instance instance, FxElemData elem, float born, float now, Vector3 camera )
 	{
+		// a trail goes by how far the effect has moved, not by time
 		if ( elem.Type is FxElemType.Decal or FxElemType.Trail or FxElemType.SpotLight ) return;
+		SpawnAt( instance, elem, born, now, camera, instance.CurrentFrame );
+	}
+
+	Particle SpawnAt( Instance instance, FxElemData elem, float born, float now, Vector3 camera, Transform frame )
+	{
 		// a sound is played once, and one long over is not worth starting
-		if ( elem.Type == FxElemType.Sound && (elem.Looping || born < now - 0.5f) ) return;
-		var frame = instance.CurrentFrame;
+		if ( elem.Type == FxElemType.Sound && (elem.Looping || born < now - 0.5f) ) return null;
 
 		// elements only spawn while the camera is within their range of the effect
 		if ( elem.SpawnRange.Amplitude > 0 )
 		{
 			float distance = camera.Distance( frame.Position ) / Reach;
-			if ( distance < elem.SpawnRange.Base || distance > elem.SpawnRange.Base + elem.SpawnRange.Amplitude ) return;
+			if ( distance < elem.SpawnRange.Base || distance > elem.SpawnRange.Base + elem.SpawnRange.Amplitude ) return null;
 		}
-		if ( _particles.Count > 8000 ) return;
+		if ( _particles.Count > 8000 ) return null;
 
 		var p = new Particle
 		{
@@ -368,10 +379,13 @@ public sealed class IWFx : Component
 		p.Axis = frame.Rotation * p.SpawnRotation;
 		p.Position = p.Previous = frame.Position + frame.Rotation * offset;
 		p.NextEmit = elem.EmitDistance.Pick( Rand() ) + elem.EmitVariance.Pick( Rand() );
+		// what is left along the way stays there
+		if ( elem.Type == FxElemType.Trail ) p.SpawnFrame = frame;
 		_particles.Add( p );
 
 		// an element born before now, as a level's effects are when it starts, is run on to now
 		if ( born < now ) Advance( p, now );
+		return p;
 	}
 
 	static Vector3 Sample( FxVelocitySample[] samples, float f, Vector3 random, bool world )
@@ -454,7 +468,7 @@ public sealed class IWFx : Component
 		if ( !physics )
 		{
 			Transform frame;
-			if ( relative ) frame = p.Owner.CurrentFrame;
+			if ( relative && elem.Type != FxElemType.Trail ) frame = p.Owner.CurrentFrame;
 			else frame = p.SpawnFrame ??= p.Owner.Frame;
 			var origin = frame.Position + frame.Rotation * p.SpawnOffset;
 			var axes = AxesOf( p, frame );
@@ -837,18 +851,7 @@ public sealed class IWFx : Component
 			// of the camera, so smoke does not cut across the view. A falloff material (wind streaks, flames, beams) fades by
 			// the angle it is seen at: a streak looked along its length goes, where it would be a flat sheet in the air.
 			var normal = material.Falloff ? Vector3.Cross( baseRight, baseUp ).Normal : default;
-			Vertex Corner( Vector3 at, float u, float v )
-			{
-				var c = look.Color;
-				if ( material.Falloff )
-				{
-					float fade = material.Fade( at - camera, normal );
-					var tint = Vector3.Lerp( material.FalloffEnd, material.FalloffBegin, fade );
-					c = new Color( c.r * tint.x, c.g * tint.y, c.b * tint.z, c.a * fade );
-				}
-				if ( feather > 0 ) c.a *= Math.Clamp( Vector3.Dot( at - camera, view.Forward ) / feather, 0, 1 );
-				return new Vertex( at, new Vector4( u, v, feather, material.NoFog ? 1 : 0 ), c.ToColor32() );
-			}
+			Vertex Corner( Vector3 at, float u, float v ) => Shade( material, look.Color, at, u, v, normal, feather, camera, view.Forward );
 			_quads.Add( new Quad
 			{
 				Distance = camera.DistanceSquared( pos ),
@@ -862,6 +865,7 @@ public sealed class IWFx : Component
 				D = Corner( pos - right - up, uv.x, uv.w ),
 			} );
 		}
+		if ( !withViewModel ) DrawTrails( now, camera, view );
 		if ( _quads.Count == 0 ) return;
 
 		// far to near, so what blends lays over what is behind it
@@ -899,6 +903,18 @@ public sealed class IWFx : Component
 			Graphics.Draw( _vertices.AsSpan( 0, count ), count, _material, _attributes );
 			start = end;
 		}
+	}
+
+	static Vertex Shade( IWGameMount.FxMaterial material, Color c, Vector3 at, float u, float v, Vector3 normal, float feather, Vector3 camera, Vector3 ahead )
+	{
+		if ( material.Falloff )
+		{
+			float fade = material.Fade( at - camera, normal );
+			var tint = Vector3.Lerp( material.FalloffEnd, material.FalloffBegin, fade );
+			c = new Color( c.r * tint.x, c.g * tint.y, c.b * tint.z, c.a * fade );
+		}
+		if ( feather > 0 ) c.a *= Math.Clamp( Vector3.Dot( at - camera, ahead ) / feather, 0, 1 );
+		return new Vertex( at, new Vector4( u, v, feather, material.NoFog ? 1 : 0 ), c.ToColor32() );
 	}
 
 	void GrabFrame()

@@ -70,6 +70,21 @@ public sealed class FxElemData
 	public Vec3 CollideMins, CollideMaxs;
 	public FxRange EmitDistance, EmitVariance;
 	public int SortOrder, LightingFraction;
+	/// <summary>Set for a trail: the shape it is drawn as.</summary>
+	public FxTrailData Trail;
+}
+
+/// <summary>
+/// What a trail is drawn as: a section across the way it goes, carried from each of the points it leaves to the next. The
+/// section is of edges, each with the place of its two ends and how far down the image they are. The image runs along the trail.
+/// </summary>
+public sealed class FxTrailData
+{
+	/// <summary>Milliseconds the image takes to run its length along the trail, the other way for less than none.</summary>
+	public int ScrollTime;
+	/// <summary>How much of the trail the image covers, and how far apart its points are.</summary>
+	public float RepeatDistance, SplitDistance;
+	public (Vec2 A, Vec2 B, float VA, float VB)[] Edges = [];
 }
 
 /// <summary>An effect a level places: where, which way, and its delay in seconds (for a looping one, between plays).</summary>

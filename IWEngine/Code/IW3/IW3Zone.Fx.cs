@@ -137,6 +137,31 @@ sealed partial class IW3Zone
 			} );
 		}
 		e.Visuals = names.Where( n => !string.IsNullOrEmpty( n ) ).ToArray();
+		if ( e.Type == FxElemType.Trail ) e.Trail = ReadTrail( U32( p + 0xF4 ) );
 		return e;
+	}
+
+	/// <summary>
+	/// FxTrailDef (0x1C): its times and distances, 20 byte vertices (a place, a normal and how far down the image) and
+	/// the pairs of them that are its edges. Each flat is there twice, once for either side, of which one will do.
+	/// </summary>
+	FxTrailData ReadTrail( uint trail )
+	{
+		if ( !IsValid( trail, 0x1C ) ) return null;
+		int vertCount = I32( trail + 0xC ), indexCount = I32( trail + 0x14 );
+		uint verts = U32( trail + 0x10 ), indices = U32( trail + 0x18 );
+		if ( vertCount is <= 0 or > 256 || indexCount is <= 0 or > 512 || !IsValid( verts, vertCount * 20 ) || !IsValid( indices, indexCount * 2 ) ) return null;
+
+		var edges = new List<(Vec2 A, Vec2 B, float VA, float VB)>();
+		for ( uint i = 0; i + 1 < indexCount; i += 2 )
+		{
+			uint a = U16( indices + i * 2 ), b = U16( indices + i * 2 + 2 );
+			if ( a >= vertCount || b >= vertCount ) continue;
+			(a, b) = (verts + a * 20, verts + b * 20);
+			var edge = (A: new Vec2( F32( a ), F32( a + 4 ) ), B: new Vec2( F32( b ), F32( b + 4 ) ), VA: F32( a + 16 ), VB: F32( b + 16 ));
+			bool Same( Vec2 x, Vec2 y ) => Vec2.DistanceSquared( x, y ) < 0.0001f;
+			if ( !edges.Any( e => Same( e.A, edge.A ) && Same( e.B, edge.B ) || Same( e.A, edge.B ) && Same( e.B, edge.A ) ) ) edges.Add( edge );
+		}
+		return new FxTrailData { ScrollTime = I32( trail ), RepeatDistance = Math.Max( I32( trail + 4 ), 1 ), SplitDistance = Math.Max( I32( trail + 8 ), 1 ), Edges = [.. edges] };
 	}
 }

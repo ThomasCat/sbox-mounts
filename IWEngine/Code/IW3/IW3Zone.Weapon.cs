@@ -10,6 +10,7 @@ sealed partial class IW3Zone
 		("hold_fire", 0x378), ("melee", 0x380), ("melee_charge", 0x384), ("reload", 0x388), ("reload_empty", 0x390), ("reload_start", 0x398),
 		("reload_end", 0x3A0), ("raise", 0x3A8), ("raise_first", 0x3BC), ("drop", 0x3A4), ("quick_raise", 0x3B8), ("quick_drop", 0x3B4),
 		("sprint_in", 0x3C8), ("sprint_loop", 0x3CC), ("sprint_out", 0x3D0), ("nvg_on", 0x3D4), ("nvg_off", 0x3E0),
+		("alt_raise", 0x3B0), ("alt_drop", 0x3AC),
 	];
 
 	static readonly (string Name, uint Offset)[] WeaponAnims =
@@ -18,7 +19,7 @@ sealed partial class IW3Zone
 		("reload", 0x74), ("reload_empty", 0x78), ("reload_start", 0x7C), ("reload_end", 0x80), ("raise", 0x84),
 		("raise_first", 0x88), ("drop", 0x8C), ("quick_raise", 0x98), ("quick_drop", 0x9C), ("sprint_in", 0xA8), ("sprint_loop", 0xAC), ("sprint_out", 0xB0),
 		("ads_fire", 0xC0), ("ads_fire_last", 0xC4), ("ads_rechamber", 0xC8), ("ads_up", 0xCC), ("ads_down", 0xD0), ("nvg_on", 0xB8), ("nvg_off", 0xBC),
-		("hold_fire", 0x60), ("detonate", 0xB4),
+		("hold_fire", 0x60), ("detonate", 0xB4), ("alt_raise", 0x90), ("alt_drop", 0x94),
 	];
 
 	static readonly (string Name, uint Offset)[] WeaponSounds =
@@ -27,6 +28,7 @@ sealed partial class IW3Zone
 		("reload", 0x1B4), ("raise", 0x1F4), ("raise_first", 0x1FC), ("melee", 0x19C), ("melee_world", 0x198),
 		("nvg_on", 0x1DC), ("nvg_on_world", 0x1D8), ("nvg_off", 0x1E4), ("nvg_off_world", 0x1E0),
 		("pin", 0x16C), ("pin_world", 0x168), ("detonate", 0x1D4), ("detonate_world", 0x1D0),
+		("alt_switch", 0x1EC), ("alt_switch_world", 0x1E8),
 	];
 
 	/// <summary>WeaponDef (0x878): strings, models and sound names by pointer, then settings. Times are milliseconds.</summary>
@@ -117,6 +119,11 @@ sealed partial class IW3Zone
 			ExplosionRadius = I32( weapon + 0x554 ),
 			ExplosionDamage = I32( weapon + 0x55C ),
 			ProjectileSpeed = I32( weapon + 0x568 ),
+			AltWeapon = Text( 0x53C ),
+			AltRaiseTime = Seconds( 0x3B0 ),
+			RocketModel = Asset( XAssetType.XModel, 0x300 ),
+			RocketShownTime = Seconds( 0x38C ),
+			AimToFire = I32( weapon + 0x504 ) != 0,
 		};
 
 		// how well someone who is no player shoots it at each share of 4000 units, at others like them and at players
@@ -196,9 +203,9 @@ sealed partial class IW3Zone
 		foreach ( var (name, offset) in WeaponSounds )
 			if ( SoundAt( weapon + offset ) is { } alias ) data.Sounds[name] = alias;
 
-		if ( data.Kind == WeaponKind.Grenade )
+		if ( data.Kind is WeaponKind.Grenade or WeaponKind.Projectile )
 		{
-			var thrown = data.Thrown = new ThrowData
+			var thrown = new ThrowData
 			{
 				Model = data.ProjectileModel,
 				Delay = Seconds( 0x35C ),
@@ -234,6 +241,26 @@ sealed partial class IW3Zone
 				thrown.BounceAlong[i] = F32( weapon + 0x5C0 + i * 4 );
 				thrown.BounceInto[i] = F32( weapon + 0x634 + i * 4 );
 				if ( heard ) thrown.BounceSounds[i] = SoundAt( bounce + i * 4 );
+			}
+
+			if ( data.Kind == WeaponKind.Grenade ) data.Thrown = thrown;
+			else
+			{
+				data.Launched = thrown;
+				float life = F32( weapon + 0x578 );
+				thrown.Flight = new FlightData
+				{
+					Rocket = data.Class != WeaponClass.Grenade,
+					ActivateDistance = I32( weapon + 0x574 ),
+					LifeTime = life > 0 ? Math.Min( life, 60 ) : 30,
+					WanderTime = F32( weapon + 0x810 ),
+					WanderTurn = F32( weapon + 0x814 ),
+					WanderDistance = I32( weapon + 0x818 ),
+					Trail = Asset( XAssetType.Fx, 0x6A8 ),
+					Sound = SoundAt( weapon + 0x164 ),
+					DudEffect = Asset( XAssetType.Fx, 0x594 ),
+					DudSound = SoundAt( weapon + 0x59C ),
+				};
 			}
 		}
 

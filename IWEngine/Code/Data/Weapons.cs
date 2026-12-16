@@ -38,12 +38,40 @@ public sealed class ThrowData
 	/// <summary>For each surface, the share of its speed it keeps sliding along it and striking it square, and the sound.</summary>
 	public float[] BounceAlong = new float[29], BounceInto = new float[29];
 	public string[] BounceSounds = new string[29];
+	/// <summary>Set for what a launcher fires, which goes off at what it strikes.</summary>
+	public FlightData Flight;
+}
+
+/// <summary>How a rocket or a launched grenade flies. Times in seconds, angles in degrees.</summary>
+public sealed class FlightData
+{
+	/// <summary>Whether it flies straight and by itself, where a launched grenade falls.</summary>
+	public bool Rocket;
+	/// <summary>How far it has to go before it will go off at what it strikes. Short of that it is a dud.</summary>
+	public float ActivateDistance;
+	/// <summary>How long it flies before it goes off anyway.</summary>
+	public float LifeTime;
+	/// <summary>A rocket's wander: how far it goes before it starts, how often it changes, and the fastest it turns in a second.</summary>
+	public float WanderDistance, WanderTime, WanderTurn;
+	/// <summary>The smoke it leaves, what it sounds like going by, and what a dud does when it breaks up.</summary>
+	public string Trail, Sound, DudEffect, DudSound;
 }
 
 public sealed class WeaponData
 {
 	/// <summary>Set for a weapon that is thrown.</summary>
 	public ThrowData Thrown;
+	/// <summary>What it fires, set for a launcher of grenades or rockets.</summary>
+	public ThrowData Launched;
+	/// <summary>The weapon's other mode, such as the grenade launcher under a rifle's barrel, by name.</summary>
+	public string AltWeapon;
+	/// <summary>How long it takes to change to this weapon from its other mode, in seconds.</summary>
+	public float AltRaiseTime;
+	/// <summary>The rocket in the launcher as its holder sees it, and how far into a reload it is there again, in seconds.</summary>
+	public string RocketModel;
+	public float RocketShownTime;
+	/// <summary>Whether it only fires from the shoulder: the trigger raises the sights, and it goes off once they are up.</summary>
+	public bool AimToFire;
 	public string Name, DisplayName, GunModel, HandModel, WorldModel, AmmoName, ClipName, HudIcon, KillIcon, ProjectileModel, KnifeModel;
 	/// <summary>Effects played at the muzzle and the ejection port when firing, seen in first person and by others.</summary>
 	public string ViewFlash, WorldFlash, ViewShell, WorldShell, ViewLastShell, WorldLastShell;
