@@ -320,6 +320,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 	{
 		var sets = new Dictionary<(CollisionKind Kind, int Surface, bool Models), CollisionSet>();
 		GameObject ladders = null;
+		var water = new List<List<Vector3>>();
 		CollisionSet Set( CollisionKind kind, int surface, bool models = false )
 		{
 			// only what stops shots needs to know what it is made of
@@ -339,6 +340,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 				var points = ModelBuild.Points( brush.Points ).Select( p => p + origin ).ToList();
 				if ( brush.Ladder ) BuildLadder( points, ref ladders );
 				if ( kind != CollisionKind.None ) Set( kind, brush.Surface ).Hulls.Add( points );
+				else if ( (brush.Contents & Contents.Water) != 0 ) water.Add( points );
 			}
 
 			// the game's triangles wind the other way
@@ -354,6 +356,8 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 				}
 			}
 		}
+
+		BuildWater( water );
 
 		var models = new Dictionary<string, List<(CollisionKind Kind, int Surface, float[] Triangles)>>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var inst in world.StaticModels )
@@ -408,6 +412,21 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 			collider.Model = Keep( builder.Create() );
 			collider.Static = true;
 		}
+	}
+
+	/// <summary>The level's brushes of water, as a trigger that nothing is stopped by.</summary>
+	void BuildWater( List<List<Vector3>> hulls )
+	{
+		var go = new GameObject( true, "water" ) { IsStatic = true };
+		go.AddComponent<IWWater>().GameIdent = Host.Ident;
+		if ( hulls.Count == 0 ) return;
+		go.Tags.Add( IWWater.Tag, "trigger", IWMapCollision.ModelTag );
+		var builder = Model.Builder.WithName( $"{Host.Ident}map/{IWGameMount.SafeName( worldName )}_water" );
+		foreach ( var hull in hulls ) builder.AddCollisionHull( hull );
+		var collider = go.AddComponent<ModelCollider>();
+		collider.Model = Keep( builder.Create() );
+		collider.IsTrigger = true;
+		collider.Static = true;
 	}
 
 	/// <summary>How far a ladder's trigger reaches past its brush, so a player the brush has stopped is still inside it.</summary>

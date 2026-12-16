@@ -231,7 +231,7 @@ public sealed class Mw2Helicopter : Mw2Craft, IRidden
 		float damage = DamageAt( weapon, to.Length, IsPaveLow ? 40 : 10 );
 		var tr = StreakWorld.Bullet( this, Caller, gun, aim.Normal, damage );
 		Traced( name, gun, tr.EndPosition );
-		if ( tr.Hit ) Struck( weapon?.ImpactKind ?? 4, tr.EndPosition, tr.Normal, IWSurface.Of( tr ) );
+		Struck( weapon?.ImpactKind ?? 4, tr );
 		if ( --_shots <= 0 ) StartBurst( IsPaveLow ? Game.Random.Float( 1, 2 ) : Game.Random.Float( 0.5f, 2 ) );
 	}
 
@@ -347,9 +347,8 @@ public sealed class Mw2Helicopter : Mw2Craft, IRidden
 		var tr = StreakWorld.Bullet( this, Caller, Seat, way, gun.Damage * GunnerStrength, 30000, true );
 		Traced( "cobra_player_minigun_mp", BoneAt( "tag_flash" ).Position, tr.EndPosition );
 		GunnerShot( Seat );
-		if ( !tr.Hit ) return;
 		// its file has numbers for a blast too, but the game only makes one of them for shells, and this fires bullets
-		Struck( gun.ImpactKind, tr.EndPosition, tr.Normal, IWSurface.Of( tr ) );
+		Struck( gun.ImpactKind, tr );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Unreliable )]

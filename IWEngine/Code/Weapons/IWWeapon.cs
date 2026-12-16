@@ -585,10 +585,26 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		}
 	}
 
-	/// <summary>A body hit bleeds, and sounds, as the game has it; anything else is marked as the engine does.</summary>
+	/// <summary>
+	/// Water splashes and a body bleeds, each with the sound of it, as the game has it; anything else is marked as the
+	/// engine does. The game's bullets end at water, so what is under it is not marked.
+	/// </summary>
 	protected override void OnShootImpact( in ShotEffect shot )
 	{
-		if ( !shot.Hit || ContentMount is not { } mount || !IsFlesh( shot.HitObject, shot.Surface ) ) { base.OnShootImpact( shot ); return; }
+		bool flesh = shot.Hit && IsFlesh( shot.HitObject, shot.Surface );
+		if ( shot.Hit || shot.HitPosition != default )
+		{
+			var from = shot.Origin ?? (!IsProxy ? AimRay.Position : Owner is { } owner && owner.IsValid() ? owner.EyeTransform.Position : GetMuzzleTransform().Position);
+			bool splash = IWWater.Enters( Scene, from, shot.HitPosition, out var at, out var normal );
+			// some levels have the surface of their water as something solid
+			if ( !splash && shot.HitObject?.GetComponent<IWSurface>() is { } struck && struck.Type == IWSurface.Index( "water" ) ) (splash, at, normal) = (true, shot.HitPosition, shot.Normal);
+			if ( splash )
+			{
+				IWWater.Splash( Scene, ContentMount, Info?.Data.BulletRow ?? 0, Info?.Data.BulletSound ?? "bullet_small", at, normal );
+				if ( !flesh ) return;
+			}
+		}
+		if ( !flesh || ContentMount is not { } mount ) { base.OnShootImpact( shot ); return; }
 		mount.Bleed( Scene, Info?.Data, new Transform( shot.HitPosition, Rotation.LookAt( shot.Normal.Length > 0.5f ? shot.Normal : -GetShotDirection( shot ) ) ) );
 	}
 

@@ -171,7 +171,7 @@ public sealed class Mw2Gunship : Mw2Craft, IRidden
 			var tr = ShellPath( from, way );
 			if ( !tr.Hit ) continue;
 			var at = tr.EndPosition + tr.Normal * 4;
-			if ( g.Data.ShellBlast is null ) Struck( g.Data.ImpactKind, at, tr.Normal, IWSurface.Of( tr ) );
+			if ( g.Data.ShellBlast is null ) Struck( g.Data.ImpactKind, tr );
 			else GoOff( g.Data.ShellBlast, g.Data.ShellSound, at, tr.Normal, g.Quake.Scale, g.Quake.Time, g.Quake.Reach, gun == 0 ? 600 : 0 );
 			// whoever it strikes takes the shell itself as well
 			if ( StreakWorld.IsPerson( tr.GameObject ) ) StreakWorld.Bullet( this, Caller, from, way, g.Data.Damage, 30000, true );

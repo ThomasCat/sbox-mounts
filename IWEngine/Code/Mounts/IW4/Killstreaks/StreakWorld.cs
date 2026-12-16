@@ -258,6 +258,13 @@ public abstract class Mw2Streak : Component
 		if ( away < shock ) IWShellShock.Begin( player, Mount, ShockKind.Blast, MathX.Lerp( 3, 1, away / shock ) );
 	}
 
+	/// <summary>What a bullet strikes, which is the water if it goes into any on its way.</summary>
+	protected void Struck( int row, in SceneTraceResult tr )
+	{
+		if ( IWWater.Enters( Scene, tr.StartPosition, tr.EndPosition, out var at, out var normal ) ) Struck( row, at, normal, IWSurface.Index( "water" ) );
+		else if ( tr.Hit ) Struck( row, tr.EndPosition, tr.Normal, IWSurface.Of( tr ) );
+	}
+
 	/// <summary>A bullet striking something.</summary>
 	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Unreliable )]
 	protected void Struck( int row, Vector3 at, Vector3 normal, int surface )

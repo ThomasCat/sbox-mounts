@@ -442,7 +442,9 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		// clear of the surface, so that it does not hide everything from the blast
 		origin += normal;
 
-		ShowBlast( origin, normal, WorldRotation.Forward, surface );
+		// under water it shows at the surface, or not at all from deep down
+		if ( !IWWater.Covers( Scene, origin, out var over ) ) ShowBlast( origin, normal, WorldRotation.Forward, surface );
+		else if ( over is { } top ) ShowBlast( top, Vector3.Up, WorldRotation.Forward, IWSurface.Index( "water" ) );
 		FlashSoldiers( thrown, origin );
 		Hurt( thrown, origin );
 		Scene.GetSystem<IWBattle>()?.HearBlast( _blownBy.IsValid() ? _blownBy : Thrower, origin );

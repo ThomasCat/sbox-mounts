@@ -138,7 +138,7 @@ public sealed class Mw2Sentry : Mw2Craft, Component.IPressable
 		_nextShot = ShotEvery;
 		var tr = StreakWorld.Bullet( this, Caller, Muzzle.Position, StreakWorld.Stray( Muzzle.Rotation.Forward, Spread ), DamageAt( Gun( "sentry_minigun_mp" ), _target.WorldPosition.Distance( WorldPosition ), 20 ), 8192 );
 		Traced( "sentry_minigun_mp", Muzzle.Position, tr.EndPosition );
-		if ( tr.Hit && _shots % 2 == 0 ) Struck( Gun( "sentry_minigun_mp" )?.ImpactKind ?? 4, tr.EndPosition, tr.Normal, IWSurface.Of( tr ) );
+		if ( _shots % 2 == 0 ) Struck( Gun( "sentry_minigun_mp" )?.ImpactKind ?? 4, tr );
 		if ( --_shots <= 0 ) (_shots, _nextShot) = (Game.Random.Int( 20, 120 ), Game.Random.Float( 0.15f, 0.35f ));
 	}
 

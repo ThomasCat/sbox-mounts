@@ -323,7 +323,7 @@ public sealed class Mw2Harrier : Mw2Craft
 		_shot = ShotEvery;
 		var tr = StreakWorld.Bullet( this, Caller, gun, StreakWorld.Stray( to.Normal, 0.8f ), DamageAt( Gun( "harrier_20mm_mp" ), to.Length, 40 ) );
 		Traced( "harrier_20mm_mp", gun, tr.EndPosition );
-		if ( tr.Hit ) Struck( Gun( "harrier_20mm_mp" )?.ImpactKind ?? 3, tr.EndPosition, tr.Normal, IWSurface.Of( tr ) );
+		Struck( Gun( "harrier_20mm_mp" )?.ImpactKind ?? 3, tr );
 		if ( --_left <= 0 ) (_left, _shot) = (Burst, Rest);
 	}
 
