@@ -564,6 +564,11 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		tone.Mode = Tonemapping.TonemappingMode.Linear;
 		tone.AutoExposureEnabled = false;
 
+		// The game's only glow is its vision file's. Sandbox's camera has a bloom of its own, which takes in the whole picture
+		// however dim and counts on a tone curve to hold it back: cut off at white as here, a muzzle flash became a white ball
+		// over half the screen.
+		go.AddComponent<Bloom>().Strength = 0;
+
 		var look = go.AddComponent<IWFilm>();
 		look.GameIdent = Host.Ident;
 		look.LevelVision = vision ?? "default";
