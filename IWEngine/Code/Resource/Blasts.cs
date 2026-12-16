@@ -14,6 +14,8 @@ public abstract partial class IWGameMount
 
 	/// <summary>The row of what is thrown and lands without going off.</summary>
 	internal int BounceRow => Engine < 4 ? 8 : 11;
+	/// <summary>The row of a grenade going off.</summary>
+	internal int GrenadeRow => Engine < 4 ? 9 : 12;
 	/// <summary>What is seen of a launched grenade that breaks up, where it has no effect of its own for that.</summary>
 	internal string DudEffect( int surface ) => Engine < 4 ? ImpactEffect( 11, surface ) : null;
 

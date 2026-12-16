@@ -52,25 +52,99 @@ public sealed class IWWater : Component
 		for ( int row = 0; row < 9; row++ ) mount.GetEffect( mount.ImpactEffect( row, IWSurface.Index( "water" ) ) );
 	}
 
-	readonly Dictionary<BaseCombatWeapon, int> _rounds = [];
+	/// <summary>
+	/// Where a shot meets water: on its way to where it ended, or there, as some levels have the surface of their water as
+	/// something solid.
+	/// </summary>
+	internal static bool Meets( Scene scene, Vector3 from, Vector3 to, GameObject struck, Vector3 struckNormal, out Vector3 at, out Vector3 normal )
+	{
+		if ( Enters( scene, from, to, out at, out normal ) ) return true;
+		if ( !struck.IsValid() || struck.GetComponent<IWSurface>() is not { } surface || surface.Type != IWSurface.Index( "water" ) ) return false;
+		(at, normal) = (to, struckNormal);
+		return true;
+	}
 
-	/// <summary>Guns that are not the games' do not say when they are fired: a player's is watched for rounds going out of it.</summary>
+	// ---- what is not the games' own ----------------------------------------------------------------
+
+	readonly HashSet<RadiusDamage> _blasts = [];
+
+	/// <summary>Looks out for weapons and blasts that are not the games', which know nothing of their water.</summary>
 	protected override void OnUpdate()
 	{
 		if ( Application.IsDedicatedServer ) return;
-		foreach ( var player in Scene.GetAllComponents<PlayerController>() )
+		foreach ( var weapon in Scene.GetAllComponents<BaseCombatWeapon>() )
 		{
-			if ( player.GetComponentInChildren<BaseCombatWeapon>() is not { } weapon || weapon is IWWeapon ) continue;
-			int rounds = weapon.Clip1;
-			if ( _rounds.TryGetValue( weapon, out int was ) && rounds < was )
-			{
-				var eye = player.EyeTransform;
-				var end = eye.Position + eye.Rotation.Forward * weapon.Ballistics.Range;
-				var tr = Scene.Trace.Ray( eye.Position, end ).WithoutTags( "trigger", "playerclip", "playercontroller" ).IgnoreGameObjectHierarchy( player.GameObject ).Run();
-				if ( Enters( Scene, eye.Position, tr.EndPosition, out var at, out var normal ) )
-					Splash( Scene, IWGameMount.Of( GameIdent ), 0, "bullet_small", at, normal );
-			}
-			_rounds[weapon] = rounds;
+			if ( weapon is IWWeapon || weapon.GetComponent<IWWaterShots>() is not null ) continue;
+			var shots = weapon.AddComponent<IWWaterShots>();
+			shots.Flags |= ComponentFlags.NotSaved | ComponentFlags.NotNetworked | ComponentFlags.NotCloned;
+			shots.GameIdent = GameIdent;
+		}
+
+		_blasts.RemoveWhere( b => !b.IsValid() );
+		foreach ( var blast in Scene.GetAllComponents<RadiusDamage>() )
+			if ( _blasts.Add( blast ) && blast.DamageOnEnabled ) Blast( blast.WorldPosition );
+	}
+
+	/// <summary>A blast in water, or close over it.</summary>
+	void Blast( Vector3 place )
+	{
+		const float near = 32;
+		Vector3 at;
+		if ( Covers( Scene, place, out var surface ) )
+		{
+			if ( surface is not { } top ) return;
+			at = top;
+		}
+		else
+		{
+			var from = place + Vector3.Up * 8;
+			var tr = Scene.Trace.Ray( from, place + Vector3.Down * near ).IgnoreDynamic().WithoutTags( "trigger", "playerclip" ).Run();
+			if ( !Meets( Scene, from, tr.EndPosition, tr.GameObject, tr.Normal, out at, out _ ) ) return;
+		}
+		if ( IWGameMount.Of( GameIdent ) is not { } mount ) return;
+		IWFx.Play( Scene, mount, mount.ImpactEffect( mount.GrenadeRow, IWSurface.Index( "water" ) ), new Transform( at, Rotation.LookAt( Vector3.Up ) ) );
+		mount.PlaySound( "grenade_explode_water", at );
+	}
+}
+
+/// <summary>
+/// Goes on a weapon that is not the games' while it is in a level of theirs, to show its shots going into the water. All it
+/// is told is that the weapon attacked, so it works out for itself where the bullets go, by the weapon's own numbers.
+/// </summary>
+public sealed class IWWaterShots : Component, BaseCombatWeapon.IEvents
+{
+	internal string GameIdent { get; set; }
+
+	/// <summary>How far a swing of something in the hand reaches.</summary>
+	const float Swing = 128;
+
+	int _loaded;
+
+	// what its other trigger launches is not a bullet, and comes out of its own magazine
+	protected override void OnUpdate() => _loaded = GetComponent<BaseCombatWeapon>()?.Clip2 ?? 0;
+
+	void BaseCombatWeapon.IEvents.OnWeaponEvent( BaseCombatWeapon weapon, string name )
+	{
+		if ( Application.IsDedicatedServer || !string.Equals( name, WeaponEvents.Attack, StringComparison.OrdinalIgnoreCase ) ) return;
+		if ( weapon.GameObject != GameObject || weapon.Clip2 < _loaded || IWGameMount.Of( GameIdent ) is not { } mount ) return;
+
+		// launchers, tools and cameras have none of these
+		var tags = weapon.AttackDamageTags;
+		bool swing = tags?.Has( "melee" ) == true;
+		if ( !swing && tags?.Has( "bullet" ) != true && tags?.Has( "buckshot" ) != true ) return;
+
+		var config = weapon.Ballistics;
+		int pellets = swing ? 1 : Math.Clamp( config.Pellets, 1, 16 );
+		var aim = weapon.AimRay;
+		for ( int i = 0; i < pellets; i++ )
+		{
+			var way = swing ? aim.Forward : aim.Forward.WithAimCone( config.SpreadBase.x, config.SpreadBase.y );
+			var trace = Scene.Trace.Ray( aim.Position, aim.Position + way * (swing ? Swing : config.Range) )
+				.WithoutTags( "trigger", "playerclip", "playercontroller" ).UseHitboxes().IgnoreGameObjectHierarchy( GameObject );
+			if ( weapon.IsHeld ) trace = trace.IgnoreGameObjectHierarchy( GameObject.Root );
+			var tr = trace.Run();
+			if ( IWWater.Meets( Scene, aim.Position, tr.EndPosition, tr.GameObject, tr.Normal, out var at, out var normal ) )
+				IWWater.Splash( Scene, mount, 0, i == 0 ? "bullet_small" : null, at, normal );
 		}
 	}
 }

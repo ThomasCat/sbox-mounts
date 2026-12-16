@@ -595,10 +595,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		if ( shot.Hit || shot.HitPosition != default )
 		{
 			var from = shot.Origin ?? (!IsProxy ? AimRay.Position : Owner is { } owner && owner.IsValid() ? owner.EyeTransform.Position : GetMuzzleTransform().Position);
-			bool splash = IWWater.Enters( Scene, from, shot.HitPosition, out var at, out var normal );
-			// some levels have the surface of their water as something solid
-			if ( !splash && shot.HitObject?.GetComponent<IWSurface>() is { } struck && struck.Type == IWSurface.Index( "water" ) ) (splash, at, normal) = (true, shot.HitPosition, shot.Normal);
-			if ( splash )
+			if ( IWWater.Meets( Scene, from, shot.HitPosition, shot.HitObject, shot.Normal, out var at, out var normal ) )
 			{
 				IWWater.Splash( Scene, ContentMount, Info?.Data.BulletRow ?? 0, Info?.Data.BulletSound ?? "bullet_small", at, normal );
 				if ( !flesh ) return;
