@@ -168,13 +168,14 @@ static class ModelBuild
 	/// <summary>Models no larger than this collide as one convex solid, so they can be moved by physics.</summary>
 	const float HullSize = 128;
 
-	public static Model Create( IWGameMount host, Zone zone, uint address, string name )
+	public static Model Create( IWGameMount host, Zone zone, uint address, string name, SwayData sway = null )
 	{
 		var data = zone.ReadModel( address );
 		if ( data.Surfaces.Count == 0 ) return null;
 
 		var builder = Model.Builder.WithName( name );
-		bool skinned = data.Bones.Count > 1;
+		if ( data.Bones.Count == 0 ) sway = null;
+		bool skinned = data.Bones.Count > 1 || sway is not null;
 		if ( skinned ) AddBones( builder, data.Bones, data.Lods.SelectMany( l => l.Surfaces ) );
 
 		// A detail level takes over where the one before it ends, and past the last the game draws nothing at all: a
@@ -188,6 +189,7 @@ static class ModelBuild
 		SetDistances( builder, data.Lods.Select( l => l.Distance ).ToList(), ends ? levels + 1 : levels );
 
 		AddCollision( builder, zone, address );
+		if ( sway is not null ) AddSway( host, builder, data.Bones, sway );
 		var model = builder.Create();
 		if ( ends && model is not null ) _reach.AddOrUpdate( model, end );
 		return model;
@@ -247,6 +249,47 @@ static class ModelBuild
 
 	public static Rotation ToRotation( float[] q ) => new( q[0], q[1], q[2], q[3] );
 	public static Vector3 ToVector( float[] v, int at = 0 ) => new( v[at], v[at + 1], v[at + 2] );
+
+	/// <summary>
+	/// Gives a model its animations in the wind. A bone an animation has takes its rotation, or none, and its translation
+	/// added to the bone's stored position; a bone it lacks stays where it rests.
+	/// </summary>
+	static void AddSway( IWGameMount host, ModelBuilder builder, List<BoneData> bones, SwayData sway )
+	{
+		var still = sway.Still is null ? null : host.GetAnim( sway.Still );
+		foreach ( var name in sway.Campaign.Union( sway.Multiplayer ) )
+		{
+			if ( host.GetAnim( name ) is not { } anim ) continue;
+			int frames = Math.Max( 1, anim.FrameCount );
+			var animation = builder.AddAnimation( name, anim.FrameRate > 0 ? anim.FrameRate : 30 ).WithLooping( true );
+			for ( int frame = 0; frame <= frames; frame++ )
+			{
+				var pose = Pose( anim, frame );
+				if ( still is not null && sway.Campaign.Contains( name ) )
+				{
+					var other = Pose( still, frame * (float)still.FrameCount / frames );
+					for ( int i = 0; i < pose.Length; i++ )
+						pose[i] = new Transform( (pose[i].Position + other[i].Position) / 2, Rotation.Slerp( other[i].Rotation, pose[i].Rotation, 0.5f ) );
+				}
+				animation.AddFrame( pose );
+			}
+		}
+
+		Transform[] Pose( AnimData anim, float frame )
+		{
+			Span<float> q = stackalloc float[4], t = stackalloc float[3];
+			var pose = new Transform[bones.Count];
+			for ( int i = 0; i < pose.Length; i++ )
+			{
+				var bone = bones[i];
+				pose[i] = new Transform( ToVector( bone.LocalPosition ), ToRotation( bone.LocalRotation ) );
+				if ( anim.Tracks.Find( a => a.Bone.Equals( bone.Name, StringComparison.OrdinalIgnoreCase ) ) is not { } track ) continue;
+				pose[i].Rotation = AnimData.Rotation( track, frame, q ) ? new Rotation( q[0], q[1], q[2], q[3] ) : Rotation.Identity;
+				if ( AnimData.Translation( track, frame, t ) ) pose[i].Position += new Vector3( t[0], t[1], t[2] );
+			}
+			return pose;
+		}
+	}
 
 	static void AddBones( ModelBuilder builder, List<BoneData> bones, IEnumerable<SurfaceData> surfaces )
 	{

@@ -684,9 +684,33 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		return models[name] = model;
 	}
 
+	/// <summary>One of the trees, bushes or fans the level's scripts keep moving, with the animation it asks for or any of its model's.</summary>
+	bool AddSwaying( GameObject go, Model model, string name, string wanted, bool multiplayer )
+	{
+		if ( Host.Sway( name ) is not { } sway ) return false;
+		var anims = (multiplayer && sway.Multiplayer.Count > 0 ? sway.Multiplayer : sway.Campaign).Where( a => Host.Has( XAssetType.XAnim, a ) ).ToList();
+		if ( anims.Count == 0 ) return false;
+
+		var renderer = go.AddComponent<SkinnedModelRenderer>();
+		renderer.UseAnimGraph = false;
+		renderer.Model = model;
+		renderer.Sequence.Name = anims.Find( a => a.Equals( wanted, StringComparison.OrdinalIgnoreCase ) ) ?? Random.Shared.FromList( anims );
+		renderer.Sequence.Looping = true;
+		// the campaign's wind is a slow one (_animatedmodels.gsc)
+		if ( !multiplayer && sway.Still is not null ) renderer.PlaybackRate = Random.Shared.Float( 0.4f, 0.6f );
+		go.AddComponent<IWSway>();
+		AddCollider( go, model );
+		return true;
+	}
+
 	static void AddModel( GameObject go, Model model )
 	{
 		go.AddComponent<ModelRenderer>().Model = model;
+		AddCollider( go, model );
+	}
+
+	static void AddCollider( GameObject go, Model model )
+	{
 		var collider = go.AddComponent<ModelCollider>();
 		collider.Model = model;
 		collider.Static = true;
@@ -772,6 +796,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 					IWProps.Build( go, Host.Ident, PropKind.Barrel, modelName, modelName, multiplayer, movable: false );
 				else if ( targetname == "interactive_tv" )
 					IWProps.Build( go, Host.Ident, PropKind.Television, modelName, modelName, multiplayer, movable: false );
+				else if ( targetname == "animated_model" && AddSwaying( go, model, modelName, e.GetValueOrDefault( "animation" ), multiplayer ) ) continue;
 				else { AddModel( go, model ); continue; }
 				// what can be destroyed is the host's to destroy, for everyone
 				go.NetworkMode = NetworkMode.Object;

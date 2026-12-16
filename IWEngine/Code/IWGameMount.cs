@@ -238,7 +238,11 @@ public abstract partial class IWGameMount : BaseGameMount
 							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset or XAssetType.Font or XAssetType.Vehicle or XAssetType.LightDef) ) continue;
 						var name = zone.AssetName( type, address );
 						// of the raw files, only the levels' vision settings are looked up by name
-						if ( type == XAssetType.RawFile ) NoteNpcs( zone, name );
+						if ( type == XAssetType.RawFile )
+						{
+							NoteNpcs( zone, name );
+							NoteSway( zone, name );
+						}
 						if ( type == XAssetType.RawFile && name?.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) != true ) continue;
 						if ( string.IsNullOrEmpty( name ) || name[0] == ',' ) continue;
 						NoteWords( zone, type, address, name );
@@ -611,6 +615,7 @@ public abstract partial class IWGameMount : BaseGameMount
 
 		ForgetNpcs();
 		ForgetWords();
+		_sways.Clear();
 		ForgetOwn();
 	}
 }

@@ -343,6 +343,6 @@ sealed class ModelLoader( string name ) : ResourceLoader<IWGameMount>
 	protected override object Load()
 	{
 		if ( !Host.Find( XAssetType.XModel, name, out var zone, out var address ) ) return null;
-		return ModelBuild.Create( Host, zone, address, Path );
+		return ModelBuild.Create( Host, zone, address, Path, Host.Sway( name ) );
 	}
 }
