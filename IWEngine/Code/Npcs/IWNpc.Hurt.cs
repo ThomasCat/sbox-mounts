@@ -43,6 +43,11 @@ public sealed partial class IWNpc
 			Battle.HearCry( this, attacker, IWBattle.PainRange );
 		}
 		if ( Health < 1 || Data is null || _crawls ) return;
+		if ( Helpless )
+		{
+			if ( !IsDog && Time.Now > _noPainUntil ) { Cry( "pain" ); _noPainUntil = Time.Now + 1; }
+			return;
+		}
 		if ( IsDog ) { if ( Time.Now > _noPainUntil ) Become( DogPain() ); return; }
 		if ( Time.Now < _noPainUntil || _swings || e.AcceptedDamage < 1 ) return;
 		var part = PartOf( e.DamageInfo );
@@ -108,7 +113,7 @@ public sealed partial class IWNpc
 	/// <summary>Blinded and deafened by a flashbang for a while.</summary>
 	internal void Flash( float time )
 	{
-		if ( _gone || _crawls || time < 0.3f || Time.Now + time < _flashedUntil ) return;
+		if ( _gone || _crawls || Helpless || time < 0.3f || Time.Now + time < _flashedUntil ) return;
 		_flashedUntil = Time.Now + time;
 		Become( IsDog ? DogFlashed() : Flashed() );
 	}
@@ -269,6 +274,8 @@ public sealed partial class IWNpc
 		if ( !_expired && damage.Tags.Has( "bullet" ) && damage.Position != default && (damage.Position - damage.Origin).Normal is { Length: > 0.5f } way )
 			BleedOut( damage.Weapon?.GetComponent<IWWeapon>()?.Info?.Data.BulletRow ?? 0, damage.Tags.Has( "head" ) && !damage.Tags.Has( "neck" ), damage.Position, way );
 
+		// with no ground under him there is nothing to play a death out on
+		bool helpless = Helpless;
 		_gone = true;
 		bool ran = !IsDog && Body.Gait is Gait.Run or Gait.RunAndGun or Gait.Sprint;
 		var at = Spot;
@@ -279,7 +286,7 @@ public sealed partial class IWNpc
 		LetGo( true );
 		LeaveCover();
 		if ( attacker.IsValid() ) Battle.HearCry( this, attacker, IWBattle.DeathRange );
-		if ( IsDog ) { _dying = DogDeath(); return true; }
+		if ( IsDog ) { _dying = DogDeath( helpless ); return true; }
 
 		if ( !_expired ) Cry( "death" );
 		if ( part == Part.Head && ContentMount?.GetCharacter( Body.Character )?.Hat is { } hat ) LoseHat( hat, damage.Impulse ?? default );
@@ -287,7 +294,7 @@ public sealed partial class IWNpc
 			if ( friend != this && friend.IsValid() && !friend._gone && friend.SameSide( this ) && friend.WorldPosition.Distance( WorldPosition ) < 800 ) { if ( Game.Random.Float() < 0.5f ) friend.Call( "reaction_casualty_generic", 6 ); break; }
 
 		// those already down go limp where they lie
-		if ( _expired || _crawls ) { _dying = null; return false; }
+		if ( _expired || _crawls || helpless ) { _dying = null; return false; }
 		_dying = Die( covered ?? DeathAnim( damage, part, HitYaw( damage, attacker ), ran ) );
 		_dying.MoveNext();
 		return true;

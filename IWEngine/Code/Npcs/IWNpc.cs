@@ -122,9 +122,83 @@ public sealed partial class IWNpc : BaseCombatNpc
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		if ( Networking.IsHost ) OffFeet();
+		if ( Body.IsValid() ) Body.Advance();
 		if ( !Networking.IsHost || _dying is null ) return;
 		// the last of him is played out with no more thinking
 		if ( !_dying.MoveNext() ) { _dying = null; FinishDeath(); }
+	}
+
+	// ---- off his feet ------------------------------------------------------------------------------
+
+	bool _limp, _inAir, _getsUp;
+	float _airTime;
+
+	/// <summary>
+	/// Picked up, thrown or knocked over, which the games have no notion of: the engine moves his body, and does no thinking
+	/// for him meanwhile. In the air he kicks about as the game's soldiers do who fall out of a helicopter. Knocked over, he
+	/// lies limp until the engine has him get up.
+	/// </summary>
+	void OffFeet()
+	{
+		if ( _gone || Data is null || !Body.IsValid() || Body.Rig is null ) return;
+		if ( Body.Limp )
+		{
+			if ( !_limp ) LoseFooting();
+			(_limp, _inAir, _getsUp) = (true, false, false);
+			return;
+		}
+		if ( _limp )
+		{
+			_limp = false;
+			StayHere();
+			Become( GetUp() );
+			_getsUp = true;
+		}
+		// the engine does not let him think until it has him up, which he does himself
+		if ( _getsUp ) Step();
+
+		_airTime = IsAirborne ? _airTime + Time.Delta : 0;
+		// a step down is no fall
+		bool air = PhysicsCarrier.IsValid() || _airTime > 0.25f;
+		if ( air && !_inAir )
+		{
+			LoseFooting();
+			_getsUp = false;
+			Body.Play( IsDog ? "german_shepherd_run" : "fastrope_fall", 0.25f, loops: true );
+		}
+		else if ( !air && _inAir )
+		{
+			Drop();
+			StayHere();
+		}
+		_inAir = air;
+		if ( air ) Body.TakeMotion();
+	}
+
+	/// <summary>Whether he is in no state to play out being hurt.</summary>
+	bool Helpless => _inAir || Body.IsValid() && Body.Limp;
+
+	void LoseFooting()
+	{
+		Drop();
+		StopShooting();
+		LeaveCover();
+		Plant();
+		(Body.Aim, Body.Breathes) = (AimSet.None, false);
+		_crouched = false;
+	}
+
+	/// <summary>Where he was put down is where he belongs now, and not where he was taken from.</summary>
+	void StayHere() => (_home, _yaw) = (WorldPosition, WorldRotation.Yaw());
+
+	/// <summary>Off his front he pushes himself up as the game has him do, and off his back he sits up into a crouch first.</summary>
+	IEnumerator GetUp()
+	{
+		if ( IsDog ) yield return Do( "german_shepherd_idle", 0.1f );
+		else if ( _crawls ) yield return Crawl();
+		else yield return Do( Body.OnFront ? "prone_2_stand" : "exposed_crouch_2_stand", 0.1f );
+		_getsUp = false;
 	}
 
 	// ---- the way he faces --------------------------------------------------------------------------

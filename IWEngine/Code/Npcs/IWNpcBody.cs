@@ -161,7 +161,7 @@ public sealed class IWNpcBody : Component
 	ModelPhysics _ragdoll;
 
 	/// <summary>Whether he has gone limp, and his body is no longer his to move.</summary>
-	bool Limp
+	internal bool Limp
 	{
 		get
 		{
@@ -179,10 +179,62 @@ public sealed class IWNpcBody : Component
 		if ( Renderer.IsValid() && !Limp && _ragdoll.IsValid() && _ragdoll.Model != Renderer.Model ) _ragdoll.Model = Renderer.Model;
 	}
 
-	protected override void OnUpdate()
+	// where each bone was in its parent as he last lay, and how far he has come from that to what he does now
+	Vector3[] _lyingAt;
+	Rotation[] _lyingTurn;
+	float _risen = 1;
+	const float RiseTime = 0.6f;
+
+	/// <summary>Whether he lay on his front when he last went limp.</summary>
+	internal bool OnFront { get; private set; }
+
+	/// <summary>
+	/// The engine knocks him over by letting his body go limp, and stands him up again where it comes to rest: from how he lay
+	/// then, he moves on into whatever he does next.
+	/// </summary>
+	void Lie( Transform[] bones )
+	{
+		if ( bones is null || bones.Length < _rig.Bones.Count ) return;
+		_lyingAt ??= new Vector3[_rig.Bones.Count];
+		_lyingTurn ??= new Rotation[_rig.Bones.Count];
+		if ( _lyingAt.Length != _rig.Bones.Count ) (_lyingAt, _lyingTurn) = (new Vector3[_rig.Bones.Count], new Rotation[_rig.Bones.Count]);
+		for ( int i = 0; i < _rig.Bones.Count; i++ )
+		{
+			int parent = _rig.Bones[i].Parent;
+			var local = parent >= 0 ? bones[parent].ToLocal( bones[i] ) : bones[i];
+			(_lyingAt[i], _lyingTurn[i]) = (local.Position, local.Rotation);
+			// what he holds goes where his hands are
+			_pose.Model[i] = Renderer.WorldTransform.ToLocal( bones[i] );
+		}
+		int hips = _rig.Find( "j_mainroot" );
+		// the way he faces is the way the skeleton's hips would face if he stood
+		if ( hips >= 0 ) OnFront = (bones[hips].Rotation * _rig.Bones[hips].Bind.Rotation.Inverse).Forward.z < 0;
+		_risen = 0;
+	}
+
+	/// <summary>
+	/// Moves him on, after the engine has done what it does to his body this frame: it has its own way of easing one up off
+	/// the ground, for bodies that it animates.
+	/// </summary>
+	internal void Advance()
 	{
 		if ( !Renderer.IsValid() || Rig is null || _pose is null ) return;
-		if ( Limp ) { DropHeld(); Enabled = false; return; }
+		if ( Limp )
+		{
+			DropHeld();
+			Lie( Renderer.GetBoneTransforms( true ) );
+			PlaceHeld();
+			_lastPosition = WorldPosition;
+			_velocity = default;
+			return;
+		}
+		if ( _risen == 0 && _lyingAt is not null )
+		{
+			// the engine has stood what he is hung from upright, away from where he lay
+			var root = Renderer.WorldTransform.ToLocal( new Transform( _lyingAt[0], _lyingTurn[0] ) );
+			(_lyingAt[0], _lyingTurn[0]) = (root.Position, root.Rotation);
+		}
+		if ( _risen < 1 ) _risen = MathF.Min( 1, _risen + MathF.Max( Time.Delta, 0.0001f ) / RiseTime );
 		FitRagdoll();
 
 		BarkAsItRuns();
@@ -397,6 +449,7 @@ public sealed class IWNpcBody : Component
 		}
 		if ( _breathWeight > 0 ) _pose.Add( _breath, _breathTime, _breathWeight );
 		if ( _kick is not null ) _pose.Add( _kick, _kickTime, MathF.Min( _kickWeight, 1 ) );
+		if ( _risen < 1 && _lyingAt is not null && _lyingAt.Length == _pose.Positions.Length ) _pose.Toward( _lyingAt, _lyingTurn, 1 - Smooth( _risen ) );
 		_pose.Finish();
 
 		if ( Renderer.SceneModel is not { } model || !model.IsValid() ) return;

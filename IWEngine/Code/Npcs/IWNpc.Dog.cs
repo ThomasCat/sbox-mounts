@@ -117,8 +117,16 @@ public sealed partial class IWNpc
 	}
 
 	/// <summary>A dog has no ragdoll in the game: it lies as its animation leaves it, and stays a while.</summary>
-	IEnumerator DogDeath()
+	/// <summary>A dog has no limp body, only the animation of its death, which one killed in the air waits for the ground with.</summary>
+	IEnumerator DogDeath( bool falls = false )
 	{
+		if ( falls && GetComponent<Rigidbody>() is { } body )
+		{
+			float until = Time.Now + 6;
+			do yield return null;
+			while ( Time.Now < until && (PhysicsCarrier.IsValid() || !Solid( WorldPosition + Vector3.Up * 8, WorldPosition - Vector3.Up * 6 ).Run().Hit) );
+			body.MotionEnabled = false;
+		}
 		foreach ( var collider in GetComponentsInChildren<Collider>() ) collider.Enabled = false;
 		Plant();
 		_said.Clear();
@@ -129,7 +137,7 @@ public sealed partial class IWNpc
 			yield return null;
 			Slide( WorldPosition + WorldRotation * Body.TakeMotion().Move );
 		}
-		float until = Time.Now + 20;
-		while ( Time.Now < until ) yield return null;
+		float gone = Time.Now + 20;
+		while ( Time.Now < gone ) yield return null;
 	}
 }
