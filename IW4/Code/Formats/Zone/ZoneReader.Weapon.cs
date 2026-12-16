@@ -470,7 +470,8 @@ public static partial class ZoneReader
 
 		// a grenade's animations sound its pin and its throw to the thrower; what they leave out is what everyone hears
 		foreach ( var role in (string[])["pin", "fire"] )
-			if ( data.IsGrenade && !data.NoteSounds.Keys.Any( n => n.Contains( $"_{role}_" ) ) && data.Sounds.TryGetValue( role + "_world", out var everyone ) ) data.Sounds.TryAdd( role, everyone );
+			if ( data.IsGrenade && !data.NoteSounds.Keys.Any( n => n.Contains( $"_{role}_" ) ) && data.Sounds.TryGetValue( role + "_world", out var everyone )
+				&& !(everyone.EndsWith( "_npc" ) && data.NoteSounds.ContainsValue( everyone[..^4] + "_plr" )) ) data.Sounds.TryAdd( role, everyone );
 		return data;
 	}
 

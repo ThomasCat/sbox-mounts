@@ -7,7 +7,7 @@ namespace IW4;
 public sealed partial class Mw2Mount
 {
 	/// <summary>What the strings that are kept begin with.</summary>
-	static readonly string[] KeptStrings = ["MP_", "SENTRY_", "PLATFORM_", "AC130_"];
+	static readonly string[] KeptStrings = ["MP_", "SENTRY_", "PLATFORM_", "AC130_", "SPLASHES_DESTROYED_INSERTION"];
 
 	readonly ConcurrentDictionary<string, FontData> _fonts = new( StringComparer.OrdinalIgnoreCase );
 	readonly ConcurrentDictionary<string, string> _strings = new( StringComparer.OrdinalIgnoreCase );

@@ -59,6 +59,7 @@ public sealed partial class Mw2Weapon
 
 	void WorkThrow( PlayerController player, WeaponInfo info, ThrowData thrown )
 	{
+		if ( IsInsertion ) WatchFooting( player );
 		var button = thrown.HasDetonator ? "attack2" : "attack1";
 		if ( Input.Pressed( button ) ) _throwAsked = true;
 		else if ( !Input.Down( button ) ) _throwAsked = false;
@@ -108,7 +109,8 @@ public sealed partial class Mw2Weapon
 					if ( Cook( player, thrown ) || now < thrown.Delay ) return;
 					_throwDone = true;
 					HandSound( "fire" );
-					HostThrow( player.EyeTransform.Position, ThrowVelocity( player, thrown ), _fuseLeft );
+					if ( IsInsertion ) SetDown( player );
+					else HostThrow( player.EyeTransform.Position, ThrowVelocity( player, thrown ), _fuseLeft );
 				}
 				if ( now >= thrown.Time ) Finish();
 				return;
@@ -183,7 +185,7 @@ public sealed partial class Mw2Weapon
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	void HostThrow( Vector3 position, Vector3 velocity, float fuse )
 	{
-		if ( Info is not { Data.Thrown: { } thrown } info || Holder is not { } holder || !TakePrimaryAmmo() ) return;
+		if ( IsInsertion || Info is not { Data.Thrown: { } thrown } info || Holder is not { } holder || !TakePrimaryAmmo() ) return;
 		// no further from the thrower than lag can account for, and no harder or longer than it is ever thrown
 		var body = holder.GameObject;
 		if ( position.Distance( body.WorldPosition ) > 256 ) position = AimRay.Position;

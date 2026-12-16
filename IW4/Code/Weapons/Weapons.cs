@@ -52,7 +52,7 @@ public sealed partial class Mw2Mount
 	/// </summary>
 	static readonly HashSet<string> Thrown = new( StringComparer.OrdinalIgnoreCase )
 	{
-		"frag_grenade_mp", "semtex_mp", "smoke_grenade_mp", "flash_grenade_mp", "concussion_grenade_mp", "c4_mp", "claymore_mp",
+		"frag_grenade_mp", "semtex_mp", "smoke_grenade_mp", "flash_grenade_mp", "concussion_grenade_mp", "c4_mp", "claymore_mp", Mw2Insertion.Weapon,
 	};
 
 	/// <summary>
@@ -70,11 +70,11 @@ public sealed partial class Mw2Mount
 		if ( Streaks.Of( w.Name ) is { } streak )
 			return Has( XAssetType.XModel, w.GunModel ) && Has( XAssetType.XModel, w.HandModel ) && Has( XAssetType.XModel, HeldModel( w ) )
 				&& Has( XAssetType.Material, streak.Icon ) && w.Anims.ContainsKey( "idle" );
-		if ( w.Thrown is not null ) { if ( !Thrown.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Thrown.Model ) ) return false; }
+		if ( w.Thrown is not null ) { if ( !Thrown.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Thrown.Model ?? HeldModel( w ) ) ) return false; }
 		else if ( w.Kind != WeaponKind.Bullet || w.Inventory != WeaponInventory.Primary || w.ClipSize <= 0 ) return false;
 		else if ( w.Class is WeaponClass.Turret or WeaponClass.NonPlayer or WeaponClass.Item or WeaponClass.Grenade or WeaponClass.RocketLauncher ) return false;
 		if ( string.IsNullOrEmpty( w.Name ) || Stands.Contains( w.Name ) || w.Name.StartsWith( "defaultweapon", StringComparison.OrdinalIgnoreCase ) ) return false;
-		if ( !Has( XAssetType.XModel, w.GunModel ) || !Has( XAssetType.XModel, w.HandModel ) || !Has( XAssetType.XModel, w.HeldModel ) ) return false;
+		if ( !Has( XAssetType.XModel, w.GunModel ) || !Has( XAssetType.XModel, w.HandModel ) || !Has( XAssetType.XModel, HeldModel( w ) ) ) return false;
 		if ( !w.Anims.ContainsKey( "idle" ) || !w.Anims.ContainsKey( "fire" ) ) return false;
 		if ( !w.Name.EndsWith( "_mp", StringComparison.OrdinalIgnoreCase ) ) return CampaignGuns.Contains( w.Name );
 		var fitted = w.Name.Split( '_' ).Where( Attachments.Contains ).ToList();
@@ -105,10 +105,12 @@ public sealed partial class Mw2Mount
 
 	/// <summary>
 	/// What lies in the world for a weapon, and is seen in the hands of others. The game has nothing for the button most
-	/// killstreaks are called in with, which to its holder is C4's, so that is what others see.
+	/// killstreaks are called in with, which to its holder is C4's, so that is what others see. The tactical insertion has only
+	/// the flare its script sets down.
 	/// </summary>
 	internal static string HeldModel( WeaponData w )
 	{
+		if ( Mw2Insertion.Weapon.Equals( w.Name, StringComparison.OrdinalIgnoreCase ) ) return Mw2Insertion.ModelName;
 		if ( Streaks.Of( w.Name ) is not { } streak || !string.IsNullOrEmpty( w.WorldModel ) ) return w.HeldModel;
 		return streak.Use == StreakUse.Marker ? w.Thrown?.Model : "weapon_c4";
 	}
