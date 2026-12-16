@@ -160,8 +160,9 @@ public abstract partial class IWGameMount
 	/// <summary>Plays one of a sound alias's sounds at a place.</summary>
 	internal SoundHandle PlaySound( string alias, Vector3 position )
 	{
+		if ( PlayLayers( alias, CampaignZone, position ) is { } layered ) return layered;
 		if ( Application.IsDedicatedServer || PickSound( alias ) is not { } file ) return null;
-		var handle = Sound.PlayFile( file );
+		var handle = Sound.PlayFile( file, Level( alias ) );
 		if ( handle is not null ) handle.Position = position;
 		return handle;
 	}

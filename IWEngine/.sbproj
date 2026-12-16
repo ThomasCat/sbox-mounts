@@ -12,7 +12,8 @@
   "EditorReferences": null,
   "Mounts": [
     "cod4",
-    "mw2"
+    "mw2",
+    "waw"
   ],
   "IsStandaloneOnly": false,
   "AI": {

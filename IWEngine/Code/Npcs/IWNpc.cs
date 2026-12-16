@@ -26,6 +26,9 @@ public sealed partial class IWNpc : BaseCombatNpc
 	SoldierData _data;
 	SoldierData Data => _data ??= ContentMount?.GetSoldier( Soldier );
 	bool IsDog => Data?.Dog == true;
+	bool IsZombie => Data?.Zombie == true;
+	/// <summary>Whether he is one of the dead, who always know where the living are.</summary>
+	bool Undead => Data?.Undead == true;
 	IWWeapon Gun => Weapon as IWWeapon;
 	WeaponData GunData => Gun.IsValid() ? Gun.Info?.Data : null;
 
@@ -56,7 +59,7 @@ public sealed partial class IWNpc : BaseCombatNpc
 		Animation.TurnsBody = false;
 		if ( Body.IsValid() ) Body.Noted += OnNote;
 		(_home, _yaw) = (WorldPosition, WorldRotation.Yaw());
-		_grenades = IsDog ? 0 : Math.Max( Data?.Grenades ?? 0, Game.Random.Int( 1, 3 ) );
+		_grenades = IsDog || Undead ? 0 : Math.Max( Data?.Grenades ?? 0, Game.Random.Int( 1, 3 ) );
 		_voice = Game.Random.Int( 1, 8 );
 	}
 
@@ -92,7 +95,7 @@ public sealed partial class IWNpc : BaseCombatNpc
 	void Step()
 	{
 		if ( Time.Now < _wakes ) return;
-		if ( _doing.Count == 0 ) _doing.Push( IsDog ? LiveAsDog() : Live() );
+		if ( _doing.Count == 0 ) _doing.Push( IsZombie ? LiveAsZombie() : IsDog ? LiveAsDog() : Live() );
 		// steps that finish at once go straight on to the next, but not for ever
 		for ( int i = 0; i < 32 && _doing.TryPeek( out var step ); i++ )
 		{
@@ -233,6 +236,8 @@ public sealed partial class IWNpc : BaseCombatNpc
 		switch ( note.ToLowerInvariant() )
 		{
 			case "fire_spray" when _sprays: Spray(); break;
+			case "fire" when IsZombie: Claw(); break;
+			case "board" when IsZombie: TearBoard(); break;
 			case "fire" when _sprays: Spray(); break;
 			case "fire" when _swings: Swing(); break;
 			case "dog_melee": Bite(); break;
@@ -342,7 +347,13 @@ public sealed partial class IWNpc : BaseCombatNpc
 	/// <summary>The sounds of a SEAL are named otherwise than his voice.</summary>
 	string Nation => Voice switch { null => Data.Friendly ? "american" : ContentMount?.EnemyVoice, "seal" => "navyseal", var voice => voice };
 
-	void Cry( string what ) { if ( !IsDog ) Body.Say( $"generic_{what}_{Nation}_{_voice}" ); }
+	void Cry( string what )
+	{
+		if ( IsDog || Undead ) return;
+		// World at War's have no numbers, and one is picked as it is played
+		var alias = $"generic_{what}_{Nation}";
+		Body.Say( ContentMount?.PickSound( $"{alias}_{_voice}" ) is null ? alias : $"{alias}_{_voice}" );
+	}
 
 	/// <summary>Calls something out to his side, in his own language.</summary>
 	void Call( string what, float pause = 4 ) => Call( pause, what );
@@ -350,7 +361,7 @@ public sealed partial class IWNpc : BaseCombatNpc
 	/// <summary>Calls out one of several things, whichever his side has words for.</summary>
 	void Call( float pause, params string[] whats )
 	{
-		if ( IsDog || ContentMount is not { } mount || !Battle.MaySpeak( Faction, pause ) ) return;
+		if ( IsDog || Undead || ContentMount is not { } mount || !Battle.MaySpeak( Faction, pause ) ) return;
 		var country = Nation switch
 		{
 			"american" => "us",
@@ -361,6 +372,8 @@ public sealed partial class IWNpc : BaseCombatNpc
 			"arab" => "ab",
 			"portuguese" => "pg",
 			"shadowcompany" => "sc",
+			"german" => "ge",
+			"japanese" => "ja",
 			_ => "ru",
 		};
 		foreach ( var what in whats.OrderBy( _ => Game.Random.Float() ) )

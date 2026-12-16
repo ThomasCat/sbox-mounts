@@ -42,7 +42,7 @@ public sealed partial class IWNpc
 		var path = Scene.NavMesh.GetSimplePath( WorldPosition, target );
 		if ( path is not { Count: > 1 } ) yield break;
 		float length = Length( path );
-		if ( _planted && !IsDog && !calm && length > 110 ) yield return SetOff( Bend( path, 60 ) - WorldPosition );
+		if ( _planted && !IsDog && !IsZombie && !calm && length > 110 ) yield return SetOff( Bend( path, 60 ) - WorldPosition );
 		_crouched = false;
 
 		Unplant();
@@ -63,7 +63,7 @@ public sealed partial class IWNpc
 				var velocity = _agent.Velocity.WithZ( 0 );
 				var gait = ChooseGait( velocity, left, calm, out float facing );
 				Body.Gait = gait;
-				Body.Aim = IsDog || calm || !EnemyVisible ? AimSet.None : AimSet.Run;
+				Body.Aim = IsDog || IsZombie || calm || !EnemyVisible ? AimSet.None : AimSet.Run;
 				Body.Breathes = false;
 				float want = Body.GaitSpeed( gait );
 				if ( gait == Gait.Run && Backing ) want *= 0.7f;
@@ -73,7 +73,8 @@ public sealed partial class IWNpc
 					nextPath = Time.Now + 1;
 					Nav.MoveTo( target, MathF.Min( stop, 8 ), speed );
 				}
-				if ( velocity.Length > 20 )
+				if ( gait == Gait.Own ) _agent.MaxSpeed = MathF.Max( Body.OwnPace, 5 );
+				if ( velocity.Length > (gait == Gait.Own ? 8 : 20) )
 				{
 					float off = MathX.DeltaDegrees( BodyYaw, facing ), step = 540 * Time.Delta;
 					Face( MathF.Abs( off ) < step ? facing : BodyYaw + MathF.Sign( off ) * step );
@@ -127,7 +128,8 @@ public sealed partial class IWNpc
 		Backing = false;
 		float gun = 0;
 		var gait = Gait.Run;
-		if ( IsDog ) gait = Gait.Dog;
+		if ( IsZombie ) gait = Gait.Own;
+		else if ( IsDog ) gait = Gait.Dog;
 		else if ( calm ) gait = left > 260 ? Gait.Run : Gait.Walk;
 		else if ( EnemyVisible && !Empty && !Shotgun && !Pistol )
 		{

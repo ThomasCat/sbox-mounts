@@ -102,7 +102,7 @@ public sealed partial class IWWeapon : IScenePhysicsEvents
 		// looked at first: whoever the knife kills is gone once it has
 		bool flesh = IsFlesh( tr );
 		// the game adds up to four at random
-		ShootBullet( tr, data.MeleeDamage + Game.Random.Int( 0, 4 ), Ballistics.Force, ["melee"], hitboxTags: false );
+		ShootBullet( tr, (T4.WawPerks.Has( player, T4.WawPerk.Bowie ) ? T4.WawPerks.BowieDamage : data.MeleeDamage) + Game.Random.Int( 0, 4 ), Ballistics.Force, ["melee"], hitboxTags: false );
 
 		KnifeHitSound( tr.EndPosition, flesh );
 		if ( flesh && ViewModel?.GetComponent<SkinnedModelRenderer>()?.GetBoneObject( "tag_knife_fx" ) is { } blade )
@@ -167,7 +167,8 @@ public sealed partial class IWWeapon : IScenePhysicsEvents
 	[Rpc.Broadcast( NetFlags.OwnerOnly )]
 	void KnifeHitSound( Vector3 position, bool flesh )
 	{
-		if ( Application.IsDedicatedServer || ContentMount?.PickSound( flesh ? "melee_knife_hit_body" : "melee_knife_hit_other" ) is not { } file ) return;
-		if ( Sound.PlayFile( file ) is { } handle ) handle.Position = position;
+		var alias = flesh ? "melee_knife_hit_body" : "melee_knife_hit_other";
+		if ( Application.IsDedicatedServer || ContentMount?.PickSound( alias ) is not { } file ) return;
+		if ( Sound.PlayFile( file, ContentMount.Level( alias ) ) is { } handle ) handle.Position = position;
 	}
 }

@@ -830,10 +830,11 @@ public sealed partial class IWFx : Component
 			var pos = p.Position;
 			if ( elem.Type == FxElemType.Tail )
 			{
-				// a streak that trails the way it moves (FX_DrawElem_Tail): its middle is its second size behind the element,
+				// a streak that trails the way it moves (FX_DrawElem_Tail): its middle is its second size behind the element
+				// (or ahead of it, in World at War),
 				// it lies along the motion and across the line to the camera, and turns in that plane as any sprite does
 				var along = p.Velocity.LengthSquared > 0.01f ? p.Velocity.Normal : p.Axis.Forward;
-				pos -= along * look.Size.y;
+				pos += along * (p.Owner.Mount.StreaksLead ? look.Size.y : -look.Size.y);
 				var side = Vector3.Cross( along, (camera - pos).Normal );
 				if ( side.LengthSquared < 0.0001f ) side = view.Right;
 				baseRight = side.Normal;
@@ -918,8 +919,13 @@ public sealed partial class IWFx : Component
 			var tint = Vector3.Lerp( material.FalloffEnd, material.FalloffBegin, fade );
 			c = new Color( c.r * tint.x, c.g * tint.y, c.b * tint.z, c.a * fade );
 		}
-		if ( feather > 0 ) c.a *= Math.Clamp( Vector3.Dot( at - camera, ahead ) / feather, 0, 1 );
-		return new Vertex( at, new Vector4( u, v, feather, material.NoFog ? 1 : 0 ), c.ToColor32() );
+		float depth = Vector3.Dot( at - camera, ahead ), nearer = material.EyeOffset;
+		if ( feather > 0 ) c.a *= Math.Clamp( depth / feather, 0, 1 );
+		// Some are drawn nearer the eye than they are (the eyeoffset techniques), at the same place on the screen. They still
+		// soften against what is behind them from where they are, so the shader is told how far they were brought.
+		if ( nearer > 0 && depth > nearer ) at = camera + (at - camera) * ((depth - nearer) / depth);
+		else nearer = 0;
+		return new Vertex( at, new Vector4( u, v, feather, material.NoFog ? -1 - nearer : nearer ), c.ToColor32() );
 	}
 
 	void GrabFrame()

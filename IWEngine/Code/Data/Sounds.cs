@@ -8,6 +8,10 @@ public sealed class SoundAliasData
 	public float MinVolume, MaxVolume, MinPitch, MaxPitch, Probability;
 	/// <summary>How far it is at its full, and how far it is heard at all.</summary>
 	public float MinDistance, MaxDistance;
+	/// <summary>How it fades from its full to nothing: how far between the two, and how loud there. In a straight line if not given.</summary>
+	public float[] Fade;
+	/// <summary>The group of sounds it is mixed with and the curve it fades along, by their numbers, where the game has such.</summary>
+	public int Bus = -1, Curve = -1;
 	public bool Loops;
 	/// <summary>Another alias the game plays along with it, if any.</summary>
 	public string Secondary;

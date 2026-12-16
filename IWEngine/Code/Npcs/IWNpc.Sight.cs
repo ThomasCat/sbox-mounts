@@ -62,6 +62,7 @@ public sealed partial class IWNpc
 
 		foreach ( var contact in _contacts.Values )
 		{
+			if ( Undead && contact.Who.IsValid() ) (contact.Known, contact.At) = (Time.Now, contact.Who.WorldPosition);
 			if ( !contact.Who.IsValid() || Time.Now < contact.NextLook ) continue;
 			contact.NextLook = Time.Now + (contact == _foe ? 0.1f : Game.Random.Float( 0.2f, 0.35f ));
 			bool was = contact.Visible;
@@ -151,6 +152,8 @@ public sealed partial class IWNpc
 	float Threat( Contact contact )
 	{
 		float distance = WorldPosition.Distance( contact.At );
+		// the dead go for whoever is nearest
+		if ( Undead ) return -distance;
 		float near = MathF.Max( 0, 2500 - distance );
 		float threat = near * near / 2500;
 		if ( contact.Visible ) threat += 500;
@@ -179,7 +182,7 @@ public sealed partial class IWNpc
 	/// <summary>He tells those of his side near him of someone he has just seen.</summary>
 	void Tell( Contact contact )
 	{
-		if ( !IsDog && Game.Random.Float() < 0.6f ) Call( 4, "threat_infantry_generic", "threat_infantry_exposed", "inform_contact_generic", "order_attack_infantry", "exposed_open", "exposed_acquired", "hostile_burst" );
+		if ( !IsDog && !Undead && Game.Random.Float() < 0.6f ) Call( 4, "threat_infantry_generic", "threat_infantry_exposed", "inform_contact_generic", "order_attack_infantry", "exposed_open", "exposed_acquired", "hostile_burst" );
 		foreach ( var soldier in Battle.Soldiers )
 			if ( soldier != this && soldier.IsValid() && soldier.SameSide( this ) && soldier.WorldPosition.Distance( WorldPosition ) < IWBattle.NewEnemyRange ) soldier.Learn( contact.Who, contact.Who.WorldPosition );
 	}

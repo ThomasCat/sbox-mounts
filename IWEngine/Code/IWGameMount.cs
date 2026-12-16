@@ -28,11 +28,33 @@ public abstract partial class IWGameMount : BaseGameMount
 	/// <summary>Reads a fastfile, or only as much of it as is asked for.</summary>
 	protected abstract Zone ReadZone( string name, Stream file, int upTo = int.MaxValue );
 
+	/// <summary>What a level is called and the image it is shown by, where that isn't to be had from its own name.</summary>
+	internal virtual (string Title, string Picture) LevelCard( string map ) => default;
+	/// <summary>A material of a sky that is a model.</summary>
+	private protected virtual Material CreateSkyLayer( MaterialData data, string path ) => null;
+	/// <summary>Whether the game has a zone of this name.</summary>
+	protected bool HasZone( string name ) => _zoneFiles.ContainsKey( name );
+	/// <summary>The text of a raw file of a zone, as each zone is gone through. Called for several zones at once.</summary>
+	protected virtual void NoteFile( Zone zone, uint address, string name ) { }
+
 	/// <summary>The zones that levels share, which own the assets that they and levels both have: the first has the first say.</summary>
 	protected virtual string[] SharedZones { get; } = ["code_post_gfx_mp", "code_post_gfx", "common_mp", "common"];
 	/// <summary>The zone multiplayer levels share, which also holds the weapons, and the one the campaign's share.</summary>
 	internal virtual string MultiplayerZone => "common_mp";
 	internal virtual string CampaignZone => "common";
+	/// <summary>The zone with the table of what is seen of what strikes each surface.</summary>
+	internal virtual string ImpactZone => MultiplayerZone;
+	/// <summary>
+	/// Whether what weapons and explosions sound like is in layers, each alias naming the next: the dirt a grenade throws up,
+	/// then its bang, then that far off.
+	/// </summary>
+	internal virtual bool LayersSounds => false;
+	/// <summary>Makes sounds as loud as the game's own mix has them, where it has one apart from them.</summary>
+	private protected virtual void Mix( List<SoundAliasData> sounds ) { }
+	/// <summary>Whether a level may play a sound that only another level has.</summary>
+	internal virtual bool BorrowsSounds => true;
+	/// <summary>Whether an effect's streaks reach ahead from where they are the way they move, and do not trail behind.</summary>
+	internal virtual bool StreaksLead => false;
 	/// <summary>The zone with the sounds multiplayer levels share.</summary>
 	internal virtual string MultiplayerSoundZone => "localized_" + MultiplayerZone;
 	/// <summary>Whether a world is one to go to, and not a room the game keeps for something else.</summary>
@@ -129,7 +151,8 @@ public abstract partial class IWGameMount : BaseGameMount
 	internal static string SafeName( string name )
 	{
 		var sb = new StringBuilder( name.Length );
-		foreach ( var c in name.ToLowerInvariant() )
+		// some of World at War's have one slash after another, which no file is found by
+		foreach ( var c in name.Replace( "//", "/" ).ToLowerInvariant() )
 			sb.Append( c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '/' or '-' or '.' ? c : c == '\\' ? '/' : '_' );
 		return sb.ToString();
 	}
@@ -146,6 +169,7 @@ public abstract partial class IWGameMount : BaseGameMount
 		Forget();
 		var registered = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		MountArchives( context, registered );
+		FindZones();
 		MountZones( context, registered );
 		IsMounted = true;
 		return Task.CompletedTask;
@@ -197,7 +221,7 @@ public abstract partial class IWGameMount : BaseGameMount
 
 	// ---- fastfiles ---------------------------------------------------------------------------
 
-	void MountZones( MountContext context, HashSet<string> registered )
+	void FindZones()
 	{
 		foreach ( var language in ListDirectories( "zone" ) )
 		{
@@ -208,7 +232,10 @@ public abstract partial class IWGameMount : BaseGameMount
 					_zoneFiles.TryAdd( name[..^3].ToLowerInvariant(), $"zone/{language}/{name}" );
 			}
 		}
+	}
 
+	void MountZones( MountContext context, HashSet<string> registered )
+	{
 		// zones shared by every level own their assets, then the others in name order
 		var zones = _zoneFiles.Keys.OrderBy( z => { int i = Array.IndexOf( SharedZones, z ); return i < 0 ? SharedZones.Length : i; } )
 			.ThenBy( z => z, StringComparer.Ordinal ).ToArray();
@@ -242,9 +269,11 @@ public abstract partial class IWGameMount : BaseGameMount
 						{
 							NoteNpcs( zone, name );
 							NoteSway( zone, name );
+							if ( name is not null ) NoteFile( zone, address, name );
 						}
 						if ( type == XAssetType.RawFile && name?.StartsWith( "vision/", StringComparison.OrdinalIgnoreCase ) != true ) continue;
 						if ( string.IsNullOrEmpty( name ) || name[0] == ',' ) continue;
+						if ( !zone.Plays( type, address ) ) continue;
 						NoteWords( zone, type, address, name );
 						if ( type == XAssetType.Font ) continue;
 						if ( type == XAssetType.Vehicle )
@@ -255,7 +284,7 @@ public abstract partial class IWGameMount : BaseGameMount
 						if ( type == XAssetType.Localize )
 						{
 							// only the names of weapons are wanted here
-							if ( name.StartsWith( "WEAPON_", StringComparison.Ordinal ) && zone.LocalizedText( address ) is { } title )
+							if ( NamesWeapon( name ) && zone.LocalizedText( address ) is { } title )
 								_weaponTitles.TryAdd( name, title );
 							continue;
 						}

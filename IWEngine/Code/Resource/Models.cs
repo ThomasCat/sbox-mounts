@@ -15,6 +15,21 @@ public struct IwVertex
 	[VertexLayout.Color] public Color32 Color;
 }
 
+/// <summary>A vertex of a level surface of several layers, with where each layer lies on it.</summary>
+[StructLayout( LayoutKind.Sequential )]
+public struct IwLayerVertex
+{
+	[VertexLayout.Position] public Vector3 Position;
+	[VertexLayout.Normal] public Vector3 Normal;
+	[VertexLayout.Tangent] public Vector4 Tangent;
+	[VertexLayout.TexCoord( 0 )] public Vector2 TexCoord;
+	[VertexLayout.TexCoord( 1 )] public Vector2 LightmapCoord;
+	[VertexLayout.Color] public Color32 Color;
+	[VertexLayout.TexCoord( 2 )] public Vector4 Layers;
+	[VertexLayout.TexCoord( 3 )] public Vector4 Turn1;
+	[VertexLayout.TexCoord( 4 )] public Vector4 Turn2;
+}
+
 [StructLayout( LayoutKind.Sequential )]
 public struct IwSkinVertex
 {
@@ -39,6 +54,11 @@ public abstract partial class IWGameMount
 	internal Vector4 Mirror( MaterialData data )
 	{
 		if ( data.EnvMapParms is not { Length: >= 4 } env ) return new Vector4( 0, 0, 1, LightsTruly ? 2 : 0 );
+		return Mirror( env, data );
+	}
+
+	Vector4 Mirror( float[] env, MaterialData data )
+	{
 		float last = !LightsTruly || data.TechniqueSet?.EndsWith( "p0", StringComparison.OrdinalIgnoreCase ) == true && env[3] > 0 ? env[3] : 2;
 		return new Vector4( env[0], env[1], env[2], last );
 	}
@@ -50,6 +70,9 @@ public abstract partial class IWGameMount
 	/// quarter the size of <see cref="Shader"/>: a graphics driver takes seconds to make that one ready the first time it draws.
 	/// </summary>
 	string LevelShader => $"{ShaderFolder}/level.shader";
+
+	/// <summary>The same, for surfaces that have layers laid over them in one go.</summary>
+	const string LayersShader = "shaders/iw3/layers.shader";
 
 	readonly ConcurrentDictionary<string, MaterialData> _materialData = new( StringComparer.OrdinalIgnoreCase );
 	Material _fallbackMaterial;
@@ -89,10 +112,11 @@ public abstract partial class IWGameMount
 	{
 		var data = GetMaterialData( name );
 		if ( data is null ) return null;
+		if ( data.IsSkyModel ) return CreateSkyLayer( data, path );
 
 		if ( data.IsWater ) return CreateWater( data, path );
 
-		var material = Material.Create( path, level && !data.Unlit && !data.Reflex ? LevelShader : Shader );
+		var material = Material.Create( path, !level || data.Unlit || data.Reflex ? Shader : data.Layers.Count > 0 ? LayersShader : LevelShader );
 		if ( data.AlphaTest ) material.SetFeature( "F_ALPHA_TEST", 1 );
 		else if ( data.Blend ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		if ( data.TwoSided ) material.SetFeature( "F_RENDER_BACKFACES", 1 );
@@ -139,6 +163,7 @@ public abstract partial class IWGameMount
 				material.Set( "g_flMirror", 1f );
 			}
 		}
+		if ( level && !data.Unlit && !data.Reflex && data.Layers.Count > 0 ) SetLayers( material, data );
 		return material;
 	}
 
@@ -146,8 +171,8 @@ public abstract partial class IWGameMount
 	Material CreateWater( MaterialData data, string path )
 	{
 		var material = Material.Create( path, "shaders/iw/water.shader" );
-		// a blended one can be seen into, as far as the level's vertices let it
-		if ( data.Blend ) material.SetFeature( "F_TRANSLUCENT", 1 );
+		// a blended one can be seen into, as far as the level's vertices let it; what World at War's keep there is not that
+		if ( data.Blend && data.Ripples is null ) material.SetFeature( "F_TRANSLUCENT", 1 );
 		if ( data.TwoSided ) material.SetFeature( "F_RENDER_BACKFACES", 1 );
 		material.Set( "g_flStored", LightsTruly ? 0f : 1f );
 		if ( data.WaterColor is { } color ) material.Set( "g_vWaterColor", new Vector3( color[0], color[1], color[2] ) );
@@ -158,7 +183,41 @@ public abstract partial class IWGameMount
 			material.Set( "g_vWavesShape", Waves.Shape( waves ) );
 		}
 		else material.Set( "g_tWaves", Waves.Flat );
+		if ( data.Ripples is { } ripples && LoadImage( data.NormalMap ) is { } picture )
+		{
+			material.Set( "g_tRipples", picture );
+			material.Set( "g_vRipples", new Vector3( 1, ripples.Strength, ripples.Size ) );
+			material.Set( "g_vRippleSlides", new Vector4( ripples.Slides[0][0], ripples.Slides[0][1], ripples.Slides[1][0], ripples.Slides[1][1] ) );
+			material.Set( "g_vRippleSlide3", new Vector2( ripples.Slides[2][0], ripples.Slides[2][1] ) );
+			material.Set( "g_vRippleSky", new Vector3( ripples.Sky[0], ripples.Sky[1], ripples.Sky[2] ) );
+			material.Set( "g_vRippleGround", new Vector3( ripples.Ground[0], ripples.Ground[1], ripples.Ground[2] ) );
+			material.Set( "g_vRippleSun", new Vector2( ripples.Sun[0], MathF.Max( ripples.Sun[1], 0.0001f ) ) );
+		}
 		return material;
+	}
+
+	void SetLayers( Material material, MaterialData data )
+	{
+		static Vector3 Tint( float[] t ) => t is { Length: >= 3 } ? new Vector3( t[0], t[1], t[2] ) : Vector3.One;
+		material.Set( "g_vTint", Tint( data.Tint ) );
+		for ( int i = 0; i < 2; i++ )
+		{
+			int n = i + 1;
+			var layer = i < data.Layers.Count ? data.Layers[i] : null;
+			if ( layer is null )
+			{
+				material.Set( $"g_vLayer{n}", Vector4.Zero );
+				continue;
+			}
+			var normal = LoadImage( layer.NormalMap );
+			var specular = LoadImage( layer.SpecularMap );
+			material.Set( $"g_tColor{n}", LoadImage( layer.ColorMap ) ?? Texture.White );
+			if ( normal is not null ) material.Set( $"g_tNormal{n}", normal );
+			if ( specular is not null ) material.Set( $"g_tSpecular{n}", specular );
+			material.Set( $"g_vLayer{n}", new Vector4( 1, layer.Cut ? 1 : 0, normal is null ? 0 : 1, specular is null ? 0 : 1 ) );
+			material.Set( $"g_vTint{n}", Tint( layer.Tint ) );
+			if ( layer.EnvMapParms is { Length: >= 4 } env ) material.Set( $"g_vEnvMapParms{n}", Mirror( env, data ) );
+		}
 	}
 }
 
@@ -423,6 +482,8 @@ static class ModelBuild
 			if ( info is not null && (info.IsSky || info.IsHidden) ) continue;
 
 			var vertices = new List<IwSkinVertex>();
+			var layers = new List<(Vector4 Coords, Vector4 Turn1, Vector4 Turn2)>();
+			bool layered = baked is not null && info is { Layers.Count: > 0 };
 			var indices = new List<int>();
 			var bounds = new BBox();
 			bool first = true;
@@ -430,6 +491,15 @@ static class ModelBuild
 			foreach ( var s in group.Items )
 			{
 				int baseVertex = vertices.Count;
+				// the colour of leaves is how they sway, all but the shade a tree's are in
+				Color32 Tinted( int at )
+				{
+					if ( info is not { IsFoliage: true } ) return new Color32( s.Colors[at], s.Colors[at + 1], s.Colors[at + 2], s.Colors[at + 3] );
+					if ( !info.IsCanopy ) return new Color32( 255, 255, 255, 255 );
+					byte shade = (byte)(255 * (1 + (s.Colors[at + 3] / 255f - 1) * info.CanopyShade));
+					return new Color32( shade, shade, shade, 255 );
+				}
+
 				for ( int i = 0; i < s.VertexCount; i++ )
 				{
 					var position = new Vector3( s.Positions[i * 3], s.Positions[i * 3 + 1], s.Positions[i * 3 + 2] );
@@ -440,10 +510,16 @@ static class ModelBuild
 						Tangent = new Vector4( s.Tangents[i * 4], s.Tangents[i * 4 + 1], s.Tangents[i * 4 + 2], s.Tangents[i * 4 + 3] ),
 						TexCoord = new Vector2( s.TexCoords[i * 2], s.TexCoords[i * 2 + 1] ),
 						LightmapCoord = s.LightmapCoords is null ? default : new Vector2( s.LightmapCoords[i * 2], s.LightmapCoords[i * 2 + 1] ),
-						Color = new Color32( s.Colors[i * 4], s.Colors[i * 4 + 1], s.Colors[i * 4 + 2], s.Colors[i * 4 + 3] ),
+						Color = Tinted( i * 4 ),
 						BlendIndices = s.BoneIndices is null ? default : new Color32( s.BoneIndices[i * 4], s.BoneIndices[i * 4 + 1], s.BoneIndices[i * 4 + 2], s.BoneIndices[i * 4 + 3] ),
 						BlendWeights = s.BoneWeights is null ? new Color32( 255, 0, 0, 0 ) : new Color32( s.BoneWeights[i * 4], s.BoneWeights[i * 4 + 1], s.BoneWeights[i * 4 + 2], s.BoneWeights[i * 4 + 3] ),
 					} );
+					if ( layered && s.LayerCoords is { } at && s.LayerTurns is { } turn )
+					{
+						Vector4 Turn( int from ) => new( turn[from] / 255f, turn[from + 1] / 255f, turn[from + 2] / 255f, turn[from + 3] / 255f );
+						layers.Add( (new Vector4( at[i * 4], at[i * 4 + 1], at[i * 4 + 2], at[i * 4 + 3] ), Turn( i * 8 ), Turn( i * 8 + 4 )) );
+					}
+					else if ( layered ) layers.Add( default );
 					if ( first ) { bounds = new BBox( position, position ); first = false; }
 					else bounds = bounds.AddPoint( position );
 				}
@@ -462,6 +538,16 @@ static class ModelBuild
 			if ( skinned )
 			{
 				mesh.CreateVertexBuffer( vertices.Count, vertices );
+			}
+			else if ( layered )
+			{
+				var made = new List<IwLayerVertex>( vertices.Count );
+				for ( int i = 0; i < vertices.Count; i++ )
+				{
+					var v = vertices[i];
+					made.Add( new IwLayerVertex { Position = v.Position, Normal = v.Normal, Tangent = v.Tangent, TexCoord = v.TexCoord, LightmapCoord = v.LightmapCoord, Color = v.Color, Layers = layers[i].Coords, Turn1 = layers[i].Turn1, Turn2 = layers[i].Turn2 } );
+				}
+				mesh.CreateVertexBuffer( made.Count, made );
 			}
 			else
 			{

@@ -27,6 +27,10 @@ public sealed class ThrowData
 	public float Speed, SpeedUp, SpeedForward;
 	/// <summary>Whether it turns over as it flies, and whether its thrower cannot move while throwing it.</summary>
 	public bool Tumbles, HoldsStill;
+	/// <summary>Whether it goes off at the first thing it strikes, as a bottle of petrol does.</summary>
+	public bool Breaks;
+	/// <summary>Set for a mine that waits for someone and leaps up at them.</summary>
+	public LeapData Leap;
 	public Stickiness Sticks;
 	public bool SticksToPeople;
 	/// <summary>The damage of its blast in the middle and at its radius, and the radius a flash is at its full within.</summary>
@@ -44,6 +48,16 @@ public sealed class ThrowData
 	public string Trail;
 	/// <summary>Set for what a launcher fires, which goes off at what it strikes.</summary>
 	public FlightData Flight;
+}
+
+/// <summary>A mine that leaps up before it goes off: how near someone has to come, how long it takes to be ready, and the leap.</summary>
+public sealed class LeapData
+{
+	/// <summary>How near, how far above, and how long after it is set before it looks for anyone.</summary>
+	public float Radius, Height, ArmTime;
+	/// <summary>How long after it is trodden on it leaps, how fast, and how long after that it goes off.</summary>
+	public float Delay, Speed, Time;
+	public string Sound, Trail;
 }
 
 /// <summary>How a rocket or a launched grenade flies. Times in seconds, angles in degrees.</summary>
@@ -65,6 +79,9 @@ public sealed class WeaponData
 {
 	/// <summary>Set for a weapon that is thrown.</summary>
 	public ThrowData Thrown;
+	/// <summary>Set for a flamethrower: the name of the table its stream goes by, and how fast it heats and cools, out of a hundred.</summary>
+	public string FlameTable;
+	public float HeatRate, CoolRate, CoolEnough;
 	/// <summary>What it fires, set for a launcher of grenades or rockets.</summary>
 	public ThrowData Launched;
 	/// <summary>The weapon's other mode, such as the grenade launcher or shotgun under a rifle's barrel, by name.</summary>
@@ -171,6 +188,12 @@ public sealed class WeaponData
 	/// </summary>
 	public float[] StandMove = new float[3], StandRot = new float[3], CrouchOffset = new float[3], CrouchMove = new float[3], CrouchRot = new float[3];
 	public float StandMoveMinSpeed, CrouchMoveMinSpeed, StandRotMinSpeed, CrouchRotMinSpeed, MoveRate, RotRate;
+	/// <summary>
+	/// Where a sprint takes the gun and how it turns it, for a game that moves the gun itself rather than have animations
+	/// for it; how long it takes to get there and back; and how much more it bobs (across and up) and how fast it steps.
+	/// </summary>
+	public float[] SprintMove, SprintRot;
+	public float SprintIn, SprintOut, SprintBobAcross = 1, SprintBobUp = 1, SprintPace = 1;
 	/// <summary>How much of the walking bob still moves the view with the sights up.</summary>
 	public float AimViewBob;
 	/// <summary>How far the gun tips up or down with the sights fully up.</summary>

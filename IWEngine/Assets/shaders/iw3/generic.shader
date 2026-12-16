@@ -100,6 +100,8 @@ float g_flFalloff < Default( 0 ); >;
 float3 g_vSunDirection < Default3( 0, 0, 1 ); >;
 float3 g_vSunColor < Default3( 0, 0, 0 ); >;
 float4 g_vEnvMapParms < Default4( 0, 0, 1, 0 ); >;
+// whether the level's probes are World at War's own
+float g_flQuarterProbes < Attribute( "IWQuarterProbes" ); Default( 0 ); >;
 
 // whether it mirrors its surroundings, by g_vEnvMapParms: how much seen straight on and edge on, and the power the angle
 // is raised to between them
@@ -149,7 +151,9 @@ float3 Surroundings( float3 world, float4 screen, float3 R, float level )
 		if ( blend.Cover( covered ) ) break;
 	}
 	// another level's sky may be brighter than any picture of the game's
-	return ToStored( saturate( found ) );
+	found = ToStored( saturate( found ) );
+	// World at War's pictures of its levels are kept at a quarter of how bright they are, and its materials make up for it
+	return g_vEnvMapParms.z < 0 && g_flQuarterProbes < 0.5 ? found * 0.25 : found;
 }
 
 [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
@@ -261,7 +265,7 @@ float3 Surroundings( float3 world, float4 screen, float3 R, float level )
 	{
 		float3 V = normalize( i.vPositionWithOffsetWs.xyz );
 		float VdotN = dot( V, m.Normal );
-		float fresnel = lerp( g_vEnvMapParms.x, g_vEnvMapParms.y, pow( abs( 1 - abs( VdotN ) ), g_vEnvMapParms.z ) );
+		float fresnel = MirrorAmount( g_vEnvMapParms, VdotN );
 		mirrored = fresnel * specularStored.rgb * Surroundings( i.vPositionWithOffsetWs.xyz + g_vCameraPositionWs, i.vPositionSs, V - 2 * VdotN * m.Normal, max( 6 - 8 * specularStored.a, 0 ) );
 	}
 	bool mixed = false;

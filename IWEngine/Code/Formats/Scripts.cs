@@ -170,7 +170,7 @@ public static class Scripts
 		foreach ( Match m in match ) ids[m.Groups[1].Value] = m.Groups[2].Value;
 	}
 
-	internal static void ReadCreateFx( string text, List<FxPlacement> placed )
+	internal static void ReadCreateFx( string text, List<FxPlacement> placed, List<FxPlacement> exploders = null )
 	{
 		FxPlacement current = null;
 		static Vec3 Parse( string s )
@@ -192,6 +192,7 @@ public static class Scripts
 				var kind = create.Groups[1].Value.ToLowerInvariant();
 				current = new FxPlacement { Id = create.Groups[2].Value, Loop = kind == "loopeffect" };
 				if ( kind is "oneshoteffect" or "loopeffect" or "loopsound" ) placed.Add( current );
+				else if ( kind is "exploder" ) exploders?.Add( current );
 				continue;
 			}
 			if ( current is null ) continue;
@@ -203,6 +204,7 @@ public static class Scripts
 				case "origin": current.Origin = Parse( value.Trim( '(', ')', ' ' ) ); break;
 				case "angles": current.Angles = Parse( value.Trim( '(', ')', ' ' ) ); break;
 				case "soundalias": current.Sound = value.Trim( '"' ) is { Length: > 0 } alias && alias != "nil" ? alias : null; break;
+				case "exploder": int.TryParse( value, out current.Exploder ); break;
 				case "delay": float.TryParse( value, NumberStyles.Float, CultureInfo.InvariantCulture, out current.Delay ); break;
 			}
 		}

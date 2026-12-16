@@ -6,7 +6,7 @@ namespace IWEngine;
 sealed class CharacterLoader( string character ) : ResourceLoader<IWGameMount>
 {
 	/// <summary>What a character stands as when it is only looked at, for people and for dogs.</summary>
-	internal const string Standing = "casual_stand_idle", DogStanding = "german_shepherd_idle";
+	internal const string Standing = "casual_stand_idle", DogStanding = "german_shepherd_idle", ZombieStanding = "ai_zombie_idle_v1_delta";
 
 	static readonly (string Bone, string End, float Radius, string[] Tags)[] Hits =
 	[
@@ -61,7 +61,7 @@ sealed class CharacterLoader( string character ) : ResourceLoader<IWGameMount>
 
 		// the rest is played by whoever wears the model
 		bool dog = rig.Find( "tag_mouth_fx" ) >= 0;
-		if ( rig.Clip( dog ? DogStanding : Standing ) is { } idle )
+		if ( rig.Clip( dog ? DogStanding : character.Contains( "zombie", StringComparison.OrdinalIgnoreCase ) ? ZombieStanding : Standing ) is { } idle )
 		{
 			var animation = builder.AddAnimation( idle.Name, Math.Max( 1, idle.Data.FrameRate ) ).WithLooping( true );
 			var pose = new RigPose( rig );

@@ -25,7 +25,6 @@ public abstract partial class Zone
 	public abstract EmbeddedImage ReadImage( uint image );
 	/// <summary>The name of the image a light definition fades its lights by.</summary>
 	public abstract string LightDefImage( uint definition );
-	public abstract AnimData ReadAnim( uint anim );
 
 	public abstract WorldData ReadWorld( uint world );
 	/// <summary>The name of a level's sky image alone, without reading the level.</summary>
@@ -53,11 +52,13 @@ public abstract partial class Zone
 
 	// ---- what only some have -------------------------------------------------------------------
 
+	/// <summary>Whether a sound or a sound alias is in a form that can be played here. Another zone may have one that is.</summary>
+	public virtual bool Plays( XAssetType type, uint address ) => true;
+
 	/// <summary>The boxes of a level's triggers, by the number their entities give.</summary>
 	public virtual List<(float[] Min, float[] Max)> ReadTriggerBoxes( uint mapEnts ) => [];
 	/// <summary>The panes of a level that can be broken.</summary>
 	public virtual List<GlassPane> ReadGlass( uint fxWorld ) => [];
-	public virtual FontData ReadFont( uint font ) => null;
 
 	/// <summary>Adds one letter of a font, which every version of the engine keeps alike.</summary>
 	protected void ReadGlyph( FontData font, uint at )
@@ -172,20 +173,22 @@ public abstract partial class Zone
 	/// with the id of an effect its effects script loads, then given an origin, angles and a delay. Places that only sound,
 	/// made by createLoopSound, are among them.
 	/// </summary>
-	public List<FxPlacement> ReadPlacedEffects()
+	/// <param name="exploders">Whether to have what its scripts set off later instead, each with the number it goes by.</param>
+	public List<FxPlacement> ReadPlacedEffects( bool exploders = false )
 	{
 		var ids = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
-		var placed = new List<FxPlacement>();
+		List<FxPlacement> placed = [], later = [];
 		foreach ( var (type, file) in Loaded )
 		{
 			if ( type != XAssetType.RawFile ) continue;
 			var name = AssetName( type, file ) ?? "";
 			if ( !name.EndsWith( "_fx.gsc", StringComparison.OrdinalIgnoreCase ) ) continue;
 			if ( RawFileText( file ) is not { } text ) continue;
-			if ( name.Contains( "createfx", StringComparison.OrdinalIgnoreCase ) ) Scripts.ReadCreateFx( text, placed );
+			if ( name.Contains( "createfx", StringComparison.OrdinalIgnoreCase ) ) Scripts.ReadCreateFx( text, placed, later );
 			else Scripts.ReadLoadFx( text, ids );
 		}
 
+		if ( exploders ) placed = later;
 		// what places only a sound has no effect, and what places an effect may have a sound with it
 		foreach ( var p in placed ) p.Effect = ids.GetValueOrDefault( p.Id ?? "" );
 		placed.RemoveAll( p => p.Effect is null && p.Sound is null );

@@ -34,6 +34,19 @@ public sealed class IWLevelEffects : Component
 		}
 	}
 
+	/// <summary>Sets off what a level's scripts call by a number (exploder). Whoever asks for it ends it.</summary>
+	internal static List<IWFx.Instance> Explode( Scene scene, IWGameMount mount, string map, int number )
+	{
+		var playing = new List<IWFx.Instance>();
+		if ( Application.IsDedicatedServer || mount is null || string.IsNullOrEmpty( map ) || mount.GetZone( map ) is not { } loaded ) return playing;
+		foreach ( var fx in loaded.Zone.ReadPlacedEffects( true ).Where( p => p.Exploder == number && p.Effect is not null ) )
+		{
+			var frame = new Transform( new Vector3( fx.Origin.X, fx.Origin.Y, fx.Origin.Z ), Rotation.From( fx.Angles.X, fx.Angles.Y, fx.Angles.Z ) );
+			if ( IWFx.Play( scene, mount, fx.Effect, frame, delay: MathF.Max( fx.Delay, 0 ) ) is { } one ) playing.Add( one );
+		}
+		return playing;
+	}
+
 	protected override void OnDestroy()
 	{
 		// the level is going: what its effects spawned goes with it, and so do the effects they started

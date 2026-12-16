@@ -18,6 +18,8 @@ sealed class WeaponInfo
 	public Dictionary<string, float> Durations = [];
 	/// <summary>Sound aliases an animation plays, with the seconds into it, by role.</summary>
 	public Dictionary<string, List<(float Time, string Alias)>> Notes = [];
+	/// <summary>Every event of the weapon's animations by its name, with when it comes: the games' scripts listen for some.</summary>
+	public Dictionary<string, List<(float Time, string Name)>> Events = [];
 }
 
 public abstract partial class IWGameMount
@@ -56,6 +58,11 @@ public abstract partial class IWGameMount
 	internal WeaponData UnderBarrel( WeaponData w ) =>
 		w is { Kind: WeaponKind.Bullet, Inventory: WeaponInventory.Primary } && GetWeaponData( w.AltWeapon ) is { Inventory: WeaponInventory.AltMode, ClipSize: > 0 } alt
 			&& (alt.Launched is { Flight.Rocket: false } || alt is { Kind: WeaponKind.Bullet, Class: WeaponClass.Spread }) && Shows( alt ) ? alt : null;
+
+	/// <summary>Whether a localised string is what a weapon is called.</summary>
+	private protected virtual bool NamesWeapon( string entry ) => entry.StartsWith( "WEAPON_", StringComparison.Ordinal );
+	/// <summary>Whether a weapon that can be used is one to choose, rather than only for a level to give.</summary>
+	private protected virtual bool IsOffered( WeaponData w ) => true;
 
 	/// <summary>The hands that hold a weapon.</summary>
 	internal virtual string HandsOf( WeaponData w ) => w.HandModel;
@@ -105,7 +112,8 @@ public abstract partial class IWGameMount
 			if ( !IsUsable( w ) ) continue;
 			context.Add( ResourceType.Model, ViewModelPath( w.Name ), new ViewModelLoader( w.Name ) );
 			var pickup = new WeaponPickupLoader( w.Name );
-			pickup.Tags.Add( "weapon" );
+			if ( IsOffered( w ) ) pickup.Tags.Add( "weapon" );
+			else pickup.Flags = ResourceFlags.DeveloperOnly;
 			context.Add( ResourceType.PrefabFile, PickupPath( w.Name ), pickup );
 			if ( MountOwn( context, w ) ) continue;
 
@@ -151,7 +159,7 @@ public abstract partial class IWGameMount
 	/// </summary>
 	internal void DressPickup( GameObject root, string weapon, BBox bounds )
 	{
-		if ( Streaks.Of( weapon ) is not { } streak ) return;
+		if ( StreakOf( weapon ) is not { } streak ) return;
 		const float distance = 18;
 		var card = new GameObject( root, true, "picture" );
 		card.LocalPosition = bounds.Center.WithZ( bounds.Maxs.z + distance + 1 );
@@ -168,6 +176,9 @@ public abstract partial class IWGameMount
 	private protected virtual bool SameRounds( WeaponData w, WeaponData other ) => AmmoIdent( AmmoName( other ) ) == AmmoIdent( AmmoName( w ) );
 	/// <summary>Mounts the ammunition there is to pick up, given the guns that take each kind.</summary>
 	private protected abstract void MountAmmo( MountContext context, Dictionary<string, List<WeaponData>> kinds );
+
+	/// <summary>Told of each event of the animations of the gun in the hands, for what the game's scripts do at them.</summary>
+	internal virtual void Noted( IWWeaponView view, string note ) { }
 
 	internal WeaponData GetWeaponData( string name ) => name is not null && _weaponData.TryGetValue( name, out var data ) ? data : null;
 
@@ -200,6 +211,7 @@ public abstract partial class IWGameMount
 				var notes = new List<(float, string)>();
 				foreach ( var (note, time) in anim.Notifies )
 					if ( data.NoteSounds.TryGetValue( note, out var alias ) ) notes.Add( (time * duration, alias) );
+				if ( anim.Notifies.Count() > 0 ) info.Events[role] = anim.Notifies.Select( n => (n.Item2 * duration, n.Item1) ).OrderBy( n => n.Item1 ).ToList();
 				if ( notes.Count > 0 ) info.Notes[role] = notes.OrderBy( n => n.Item1 ).ToList();
 			}
 			return info;

@@ -15,7 +15,7 @@ public sealed partial class IWWeapon
 	const float PlaceReach = 70, PlaceLevel = 0.7f;
 
 	StreakInfo _streak;
-	internal StreakInfo Streak => _streak ??= Streaks.Of( WeaponName );
+	internal StreakInfo Streak => _streak ??= ContentMount?.StreakOf( WeaponName );
 
 	TimeUntil? _signal, _rideAt, _detonatorAway;
 	TimeSince? _tabletDark;

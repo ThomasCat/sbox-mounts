@@ -1,4 +1,5 @@
 using IWEngine.Formats;
+using IWEngine.T4;
 
 namespace IWEngine;
 
@@ -6,8 +7,8 @@ public abstract partial class IWGameMount
 {
 	string[][] _impacts;
 
-	/// <summary>The multiplayer game's effects for what strikes or goes off at a surface, by kind of impact and surface.</summary>
-	string[][] Impacts => _impacts ??= (GetZone( MultiplayerZone ) is { } loaded ? loaded.Zone.ReadImpacts() : null) ?? [];
+	/// <summary>The game's effects for what strikes or goes off at a surface, by kind of impact and surface.</summary>
+	string[][] Impacts => _impacts ??= (GetZone( ImpactZone ) is { } loaded ? loaded.Zone.ReadImpacts() : null) ?? [];
 
 	internal string ImpactEffect( int row, int surface ) =>
 		row >= 0 && row < Impacts.Length && surface >= 0 && surface < Impacts[row].Length ? Impacts[row][surface] : null;
@@ -18,6 +19,18 @@ public abstract partial class IWGameMount
 	internal int GrenadeRow => Engine < 4 ? 9 : 12;
 	/// <summary>What is seen of a launched grenade that breaks up, where it has no effect of its own for that.</summary>
 	internal string DudEffect( int surface ) => Engine < 4 ? ImpactEffect( 11, surface ) : null;
+
+	/// <summary>Whether its charges have lights and beams on them.</summary>
+	internal virtual bool HasChargeLights => true;
+
+	/// <summary>The stream of a flamethrower, by the name of its table.</summary>
+	internal virtual FlameData GetFlame( string table ) => null;
+
+	/// <summary>Told of everything thrown as it appears, on every machine.</summary>
+	internal virtual void Threw( IWGrenade thrown ) { }
+
+	/// <summary>What a game does besides when something thrown or launched goes off. On the host.</summary>
+	internal virtual void WentOff( Scene scene, WeaponData weapon, GameObject thrower, Vector3 origin, GameObject struck ) { }
 
 	// after the surfaces, each row has an effect for a body: hit and killed, in the body and in the head
 	int WoundColumn( bool head, bool fatal ) => (Engine < 4 ? FirstSurfaces : Contents.SurfaceTypes.Length) + (head ? 2 : 0) + (fatal ? 1 : 0);

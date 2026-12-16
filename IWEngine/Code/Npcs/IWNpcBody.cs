@@ -4,7 +4,7 @@ using Sandbox.Npcs;
 namespace IWEngine;
 
 /// <summary>The ways a soldier moves, each with animations of its own.</summary>
-public enum Gait : byte { None, Walk, CqbWalk, Run, RunAndGun, Sprint, CrouchRun, Dog }
+public enum Gait : byte { None, Walk, CqbWalk, Run, RunAndGun, Sprint, CrouchRun, Dog, Own }
 
 /// <summary>How a soldier's aim bends the pose he stands in: the animations that turn the gun down, left, right and up by 45 degrees.</summary>
 public enum AimSet : byte { None, Stand, Crouch, CoverCrouch, LeanLeft, LeanRight, Pistol, Run, Back }
@@ -29,6 +29,8 @@ public sealed class IWNpcBody : Component
 	[Sync( SyncFlags.FromHost )] float ActionBlend { get; set; } = 0.2f;
 	[Sync( SyncFlags.FromHost )] bool ActionLoops { get; set; }
 	[Sync( SyncFlags.FromHost )] public Gait Gait { get; set; }
+	/// <summary>The animation of someone who moves in a way of his own, and not at an even pace.</summary>
+	[Sync( SyncFlags.FromHost )] public string OwnGait { get; set; }
 	[Sync( SyncFlags.FromHost )] public AimSet Aim { get; set; }
 	[Sync( SyncFlags.FromHost )] public float AimPitch { get; set; }
 	[Sync( SyncFlags.FromHost )] public float AimYaw { get; set; }
@@ -86,9 +88,14 @@ public sealed class IWNpcBody : Component
 		_shown = Character;
 		if ( _rig is null ) return;
 		_pose = new RigPose( _rig );
-		_tracks.Clear();
-		_action = null;
-		_actionSeen = -1;
+		// losing a part of him does not stop what he is doing
+		_tracks.RemoveAll( t => (t.Clip = _rig.Clip( t.Clip.Name )) is null );
+		(_kick, _breath) = (null, null);
+		if ( _action is null || !_tracks.Contains( _action ) )
+		{
+			_action = null;
+			_actionSeen = -1;
+		}
 		var model = Model.Load( mount.ResourcePath( IWGameMount.CharacterPath( Character ), ".vmdl" ) );
 		if ( model.IsValid() && !model.IsError && Renderer.Model != model ) Renderer.Model = model;
 	}
@@ -255,12 +262,29 @@ public sealed class IWNpcBody : Component
 	/// <summary>The animations of a way of moving: forward, back, left and right.</summary>
 	string[] Ways( Gait gait )
 	{
+		if ( gait == Gait.Own || gait == Gait.Dog && OwnGait is not null ) return _own[0] == OwnGait ? _own : _own = [OwnGait];
 		if ( _ways.TryGetValue( gait, out var known ) ) return known;
 		if ( ContentMount is not { IsMounted: true } mount ) return [];
 		return _ways[gait] = [.. WaysOf( gait ).Select( names => mount.FirstAnim( names ) ?? names[0] )];
 	}
 
 	readonly Dictionary<Gait, string[]> _ways = [];
+	string[] _own = [null];
+
+	/// <summary>How fast someone who moves in a way of his own is carried by it at this moment: he lurches.</summary>
+	internal float OwnPace
+	{
+		get
+		{
+			if ( Clip( OwnGait ) is not { } clip ) return 0;
+			const float About = 0.1f;
+			float at = _gaitPhase * clip.Length, from = MathF.Max( 0, at - About ), to = MathF.Min( clip.Length, at + About );
+			return to - from < 0.01f ? clip.Speed : (clip.Motion( to ).Move - clip.Motion( from ).Move).WithZ( 0 ).Length / (to - from);
+		}
+	}
+
+	/// <summary>Whether a way of moving is the one now.</summary>
+	bool IsNow( Track t ) => t.Gait == Gait && (Gait != Gait.Own || t.Clip.Name.Equals( OwnGait, StringComparison.OrdinalIgnoreCase ));
 
 	// where the games have other names for one, all of them
 	static string[][] WaysOf( Gait gait ) => gait switch
@@ -302,7 +326,7 @@ public sealed class IWNpcBody : Component
 
 			for ( int i = 0; i < names.Length; i++ )
 			{
-				var track = _tracks.Find( t => t.Way == i && t.Gait == Gait );
+				var track = _tracks.Find( t => t.Way == i && IsNow( t ) );
 				if ( track is null && ways[i] > 0.01f && Clip( names[i] ) is { } clip ) _tracks.Add( track = new Track { Clip = clip, Way = i, Gait = Gait, Loops = true } );
 				if ( track is not null ) (track.Goal, track.Blend) = (ways[i], 0.2f);
 			}
@@ -311,10 +335,10 @@ public sealed class IWNpcBody : Component
 		// feet keep to the ground: the steps go as fast as he is really moving
 		float length = 0, pace = 0, total = 0;
 		foreach ( var t in _tracks )
-			if ( t.Way >= 0 && t.Gait == Gait ) { length += t.Clip.Length * t.Goal; pace += t.Clip.Speed * t.Goal; total += t.Goal; }
+			if ( t.Way >= 0 && IsNow( t ) ) { length += t.Clip.Length * t.Goal; pace += t.Clip.Speed * t.Goal; total += t.Goal; }
 		if ( total > 0 && length > 0 )
 		{
-			float rate = pace > 1 ? Math.Clamp( _velocity.Length / pace, 0.5f, 1.6f ) : 1;
+			float rate = pace > 1 && Gait != Gait.Own ? Math.Clamp( _velocity.Length / pace, 0.5f, 1.6f ) : 1;
 			float was = _gaitPhase;
 			_gaitPhase += dt * rate / (length / total);
 			Steps( was, _gaitPhase );
@@ -324,7 +348,7 @@ public sealed class IWNpcBody : Component
 		for ( int i = _tracks.Count - 1; i >= 0; i-- )
 		{
 			var t = _tracks[i];
-			if ( t.Way >= 0 ) { if ( t.Gait != Gait ) t.Goal = 0; t.Time = _gaitPhase * t.Clip.Length; }
+			if ( t.Way >= 0 ) { if ( !IsNow( t ) ) t.Goal = 0; t.Time = _gaitPhase * t.Clip.Length; }
 			else
 			{
 				t.Goal = t == _action && Gait == Gait.None ? 1 : 0;
@@ -411,7 +435,7 @@ public sealed class IWNpcBody : Component
 	{
 		Track most = null;
 		foreach ( var t in _tracks )
-			if ( t.Way >= 0 && t.Gait == Gait && (most is null || t.Goal > most.Goal) ) most = t;
+			if ( t.Way >= 0 && IsNow( t ) && (most is null || t.Goal > most.Goal) ) most = t;
 		if ( most is null ) return;
 		foreach ( var (name, at) in most.Clip.Data.Notifies )
 			if ( at > from && at <= to || at + 1 > from && at + 1 <= to ) Hear( name );
@@ -505,6 +529,9 @@ public sealed class IWNpcBody : Component
 	void Hear( string note )
 	{
 		note = note.ToLowerInvariant();
+		// World at War names sounds outright
+		if ( note.StartsWith( "sndnt#" ) ) { PlaySound( note["sndnt#".Length..], note.EndsWith( "_vocals" ) || note.Contains( "_vocals_" ) || note.EndsWith( "_vox" ) ); return; }
+		if ( note.StartsWith( "dogstep_" ) ) { PlaySound( "dogstep_run_default" ); return; }
 		if ( note.StartsWith( "footstep" ) ) { Footstep( note.Contains( "small" ) ); return; }
 		if ( note.StartsWith( "bodyfall" ) ) { PlaySound( (note.Contains( "large" ) ? "bodyfall_" : "bodyfall_") + Ground() + (note.Contains( "small" ) ? "_small" : "_large") ); return; }
 		// the game puts this before the name of every sound a dog makes but its steps
@@ -530,7 +557,7 @@ public sealed class IWNpcBody : Component
 		if ( _voice is { IsPlaying: true, Finished: false } ) { _nextBark = Time.Now + Game.Random.Float( 0.1f, 0.3f ); return; }
 		if ( Time.Now < _nextBark ) return;
 		_nextBark = Time.Now + 0.3f;
-		PlaySound( "anml_dog_bark", true );
+		PlaySound( OwnGait is null ? "anml_dog_bark" : "hellhound_stalk", true );
 	}
 
 	/// <summary>The game's name for what he stands on.</summary>
@@ -550,7 +577,7 @@ public sealed class IWNpcBody : Component
 
 	internal bool PlaySound( string alias, bool voice = false )
 	{
-		if ( Application.IsDedicatedServer || ContentMount?.PickSound( alias ) is not { } file || Sound.PlayFile( file ) is not { } handle ) return false;
+		if ( Application.IsDedicatedServer || ContentMount?.PickSound( alias ) is not { } file || Sound.PlayFile( file, ContentMount.Level( alias ) ) is not { } handle ) return false;
 		handle.Position = WorldPosition + Vector3.Up * (!voice ? 2 : Gait == Gait.Dog || alias.StartsWith( "anml_" ) ? 28 : 60);
 		if ( !voice ) return true;
 		handle.Parent = GameObject;

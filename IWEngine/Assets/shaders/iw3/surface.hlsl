@@ -21,10 +21,23 @@ bool DrawingDepth()
 float3 ToStored( float3 c ) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow( max( c, 0 ), 1.0 / 2.4 ) - 0.055; }
 float3 ToLinear( float3 c ) { c = max( c, 0 ); return c <= 0.04045 ? c / 12.92 : pow( ( c + 0.055 ) / 1.055, 2.4 ); }
 
+// World at War's fog, which thins out with height: one over how far up it is half as thick, one over the distance in which
+// it hides half, the height it is measured from, and where it starts. Nothing in y is no such fog.
+float4 g_vLowFog < Attribute( "IWLowFog" ); Default4( 0, 0, 0, 0 ); >;
+
 // The fog at a point: its colour, stored, and how much of what is behind it hides. The game mixes it in stored colour.
 float4 LevelFog( float3 world )
 {
 	float4 fog = Fog::Calculate( world );
+	if ( g_vLowFog.y > 0 )
+	{
+		// as its shaders work it out: how thick the fog is at the eye, then the average of that on the way to the point
+		float3 ray = world - g_vCameraPositionWs;
+		float way = length( ray ) * exp2( -( g_vCameraPositionWs.z - g_vLowFog.z ) * g_vLowFog.x );
+		float climb = g_vLowFog.x * ray.z + 0.000001;
+		if ( abs( ray.z ) > 0.01 && g_vLowFog.x > 0 ) way *= ( 1 - exp2( -climb ) ) / climb;
+		fog.a = 1 - min( exp2( ( g_vLowFog.w - way ) * g_vLowFog.y ), 1 );
+	}
 	return float4( ToStored( fog.rgb ), fog.a * Fog::GetWeight() );
 }
 
@@ -34,6 +47,16 @@ float3 Fogged( float3 world, float2 screen, float3 color )
 	if ( Fog::GetWeight() <= 0 ) return Fog::Apply( world, screen, color );
 	float4 fog = LevelFog( world );
 	return ApplyVolumetricFog( ToLinear( lerp( ToStored( color ), fog.rgb, fog.a ) ), world, screen );
+}
+
+/// <summary>
+/// How much of its surroundings a material mirrors, seen at an angle (the cosine of it): between what it does straight on
+/// and edge on, by a power of the angle. World at War's power is a negative one, and there it falls away from the edge by it.
+/// </summary>
+float MirrorAmount( float4 env, float facing )
+{
+	if ( env.z < 0 ) return exp2( env.z * abs( facing ) ) * env.y + env.x;
+	return lerp( env.x, env.y, pow( abs( 1 - abs( facing ) ), env.z ) );
 }
 
 /// <summary>What a material's normal and specular maps say of a point: the way its surface leans, and how it shines.</summary>

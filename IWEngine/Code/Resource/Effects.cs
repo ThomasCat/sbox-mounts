@@ -15,6 +15,18 @@ public abstract partial class IWGameMount
 		if ( string.IsNullOrEmpty( name ) ) return null;
 		if ( _effects.TryGetValue( name, out var effect ) ) return effect;
 		effect = Find( XAssetType.Fx, name, out var zone, out var address ) ? zone.ReadEffect( address ) : null;
+		// a level's zone has an empty one in place of each it expects from what is loaded before it
+		if ( effect is { Elems.Length: 0 } )
+		{
+			var key = Key( XAssetType.Fx, name );
+			foreach ( var shared in SharedZones )
+			{
+				if ( !_contents.TryGetValue( shared, out var held ) || !held.ContainsKey( key ) || GetZone( shared ) is not { } loaded || !loaded.Assets.TryGetValue( key, out address ) ) continue;
+				if ( loaded.Zone.ReadEffect( address ) is not { Elems.Length: > 0 } whole ) continue;
+				effect = whole;
+				break;
+			}
+		}
 		return _effects[name] = effect;
 	}
 
@@ -47,6 +59,8 @@ public abstract partial class IWGameMount
 		public Texture Texture;
 		public int Blend;
 		public float Feather;
+		/// <summary>How much nearer the eye it is drawn, in units, so that a glow in an eye is not hidden by the face around it.</summary>
+		public float EyeOffset;
 		public bool Falloff;
 		/// <summary>Some of the game's materials are drawn without fog.</summary>
 		public bool NoFog;
@@ -74,6 +88,7 @@ public abstract partial class IWGameMount
 			Texture = data?.ColorMap is { Length: > 0 } image ? LoadImage( image ) : null,
 			Blend = data?.FxBlend ?? 0,
 			Feather = data?.Feather ?? 0,
+			EyeOffset = data?.EyeOffset ?? 0,
 			NoFog = data?.TechniqueSet?.Contains( "nofog" ) ?? false,
 		};
 		if ( data is { Falloff: true, FalloffParms: { } parms } )

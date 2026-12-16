@@ -1,8 +1,7 @@
-using IWEngine.Formats;
+namespace IWEngine.Formats;
 
-namespace IWEngine.IW3;
-
-sealed partial class IW3Zone
+// The same from Call of Duty 4 to World at War; later games read their own.
+public abstract partial class Zone
 {
 	/// <summary>
 	/// XAnimParts (0x58). Bones are grouped by how their rotation is stored (none, about Z only, full, then the two again as
@@ -10,7 +9,7 @@ sealed partial class IW3Zone
 	/// none), each naming its bone with a byte. The values come from several streams read front to back. Rotations are
 	/// shorts scaled by 1/32767, and translation keys are scaled by a range and added to a minimum.
 	/// </summary>
-	public override AnimData ReadAnim( uint anim )
+	public virtual AnimData ReadAnim( uint anim )
 	{
 		var data = new AnimData
 		{

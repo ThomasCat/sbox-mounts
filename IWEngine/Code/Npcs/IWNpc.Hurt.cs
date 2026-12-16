@@ -48,6 +48,8 @@ public sealed partial class IWNpc
 			if ( !IsDog && Time.Now > _noPainUntil ) { Cry( "pain" ); _noPainUntil = Time.Now + 1; }
 			return;
 		}
+		if ( IsZombie ) { HurtZombie( e.DamageInfo, e.AcceptedDamage ); return; }
+		if ( IsDog && Undead ) return;
 		if ( IsDog ) { if ( Time.Now > _noPainUntil ) Become( DogPain() ); return; }
 		if ( Time.Now < _noPainUntil || _swings || e.AcceptedDamage < 1 ) return;
 		var part = PartOf( e.DamageInfo );
@@ -113,7 +115,7 @@ public sealed partial class IWNpc
 	/// <summary>Blinded and deafened by a flashbang for a while.</summary>
 	internal void Flash( float time )
 	{
-		if ( _gone || _crawls || Helpless || time < 0.3f || Time.Now + time < _flashedUntil ) return;
+		if ( _gone || _crawls || Undead || Helpless || time < 0.3f || Time.Now + time < _flashedUntil ) return;
 		_flashedUntil = Time.Now + time;
 		Become( IsDog ? DogFlashed() : Flashed() );
 	}
@@ -286,7 +288,8 @@ public sealed partial class IWNpc
 		LetGo( true );
 		LeaveCover();
 		if ( attacker.IsValid() ) Battle.HearCry( this, attacker, IWBattle.DeathRange );
-		if ( IsDog ) { _dying = DogDeath( helpless ); return true; }
+		if ( IsDog ) { _dying = DogDeath( damage, helpless ); return true; }
+		if ( IsZombie ) { _dying = ZombieDeath( damage ); return _dying is not null; }
 
 		if ( !_expired ) Cry( "death" );
 		if ( part == Part.Head && ContentMount?.GetCharacter( Body.Character )?.Hat is { } hat ) LoseHat( hat, damage.Impulse ?? default );
@@ -295,7 +298,8 @@ public sealed partial class IWNpc
 
 		// those already down go limp where they lie
 		if ( _expired || _crawls || helpless ) { _dying = null; return false; }
-		_dying = Die( covered ?? DeathAnim( damage, part, HitYaw( damage, attacker ), ran ) );
+		if ( !hid && LoseLimb( damage, HitYaw( damage, attacker ) ) is { } torn ) _dying = Die( torn );
+		else _dying = Die( covered ?? DeathAnim( damage, part, HitYaw( damage, attacker ), ran ) );
 		_dying.MoveNext();
 		return true;
 	}
@@ -339,7 +343,7 @@ public sealed partial class IWNpc
 		return Any( [.. choices] ) ?? "exposed_death";
 	}
 
-	IEnumerator Die( string anim )
+	IEnumerator Die( string anim, float share = 0.35f )
 	{
 		Plant();
 		_said.Clear();
@@ -349,7 +353,7 @@ public sealed partial class IWNpc
 		// he lets go of his gun at once, unless the animation has him do something with it
 		if ( !_sprays && !clip.HasNote( "dropgun" ) && !clip.HasNote( "gun_drop" ) && !clip.HasNote( "gun_keep" ) ) DropGun();
 		Body.TakeMotion();
-		float limp = clip.NoteTime( "start_ragdoll", clip.Length * 0.35f );
+		float limp = clip.NoteTime( "start_ragdoll", clip.Length * share );
 		while ( Body.ActionTime < limp )
 		{
 			yield return null;

@@ -21,6 +21,13 @@ public sealed class SurfaceData
 	public float[] TexCoords, LightmapCoords;
 	/// <summary>RGBA per vertex.</summary>
 	public byte[] Colors;
+	/// <summary>
+	/// For a surface of several layers, 4 floats per vertex: the coordinates of its second layer and of its third. Null for
+	/// the rest. Its colours are then how much there is of each layer: red the first, green the second, blue the third.
+	/// </summary>
+	public float[] LayerCoords;
+	/// <summary>With those, 8 bytes per vertex: how the lean of the second and third layers' normal maps turns, two rows of two for each.</summary>
+	public byte[] LayerTurns;
 	/// <summary>For models with more than one bone: 4 bone indices and 4 weights (summing to 255) per vertex.</summary>
 	public byte[] BoneIndices, BoneWeights;
 	public int[] Indices;
@@ -52,6 +59,15 @@ public sealed class XModelData
 	public List<SurfaceData> Surfaces => Lods.Count > 0 ? Lods[0].Surfaces : [];
 }
 
+/// <summary>One more texture a material lays over its first, faded in by the vertex colours.</summary>
+public sealed class MaterialLayer
+{
+	public string ColorMap, NormalMap, SpecularMap;
+	public float[] Tint, EnvMapParms;
+	/// <summary>Cut out by its alpha, where others fade by it.</summary>
+	public bool Cut;
+}
+
 public sealed class MaterialData
 {
 	public string Name, TechniqueSet;
@@ -68,6 +84,8 @@ public sealed class MaterialData
 	public int FxBlend;
 	/// <summary>How far in front of what is behind it an effect sprite fades in, in units: the game's z feathering. 0 for none.</summary>
 	public float Feather;
+	/// <summary>How much nearer the eye an effect sprite is drawn than it is, in units, at the same place and size on the screen. 0 for most.</summary>
+	public float EyeOffset;
 	/// <summary>
 	/// For a material that fades by the angle it is seen at (the falloff techniques): the scale and the offset of the fade,
 	/// and the colours it goes between, from edge on to face on. Null for the rest.
@@ -78,6 +96,8 @@ public sealed class MaterialData
 	/// <summary>The dot of a reflex sight, which is seen through its glass as if far away.</summary>
 	public bool Reflex;
 	public float[] Tint;
+	/// <summary>What is laid over the surface in the same go, at most two. Only World at War has these.</summary>
+	public List<MaterialLayer> Layers = [];
 	/// <summary>The colours something to be placed glows in, seen face on and edge on. Null for the rest.</summary>
 	public float[] GlowFace, GlowEdge;
 	/// <summary>How the surface mirrors: straight on, edge on, how fast one gives way to the other, and the sun's glint.</summary>
@@ -85,18 +105,28 @@ public sealed class MaterialData
 	/// <summary>The colour of water, and the waves on it. Null for the rest.</summary>
 	public float[] WaterColor;
 	public WaveData Waves;
+	/// <summary>What World at War's water has in place of waves. Null for the rest.</summary>
+	public RippleData Ripples;
 	/// <summary>How fast its pictures slide across it, in their own widths and heights a second, and turn, in radians a second.</summary>
 	public float[] Scroll;
 	/// <summary>Set for what has no picture of its own: it only bends what is behind it, or was left without techniques.</summary>
 	public bool NoPicture;
-	public bool IsSky => TechniqueSet is not null && TechniqueSet.Contains( "sky" );
+	public bool IsSky => TechniqueSet is not null && TechniqueSet.Contains( "sky" ) && !IsSkyModel;
+	/// <summary>A layer of a sky that is a model: a dome, its clouds or its moon. World at War has these.</summary>
+	public bool IsSkyModel => TechniqueSet is not null && TechniqueSet.Contains( "sky_noncubemap" );
 	/// <summary>Tool surfaces that only cast shadows or seal the level, which the game never draws.</summary>
-	public bool IsHidden => NoPicture || TechniqueSet is not null && (TechniqueSet.Contains( "wc_tools" ) || TechniqueSet.Contains( "shadowcaster" ) || TechniqueSet.Contains( "distfalloff" ));
+	public bool IsHidden => NoPicture || TechniqueSet is not null && (TechniqueSet.Contains( "wc_tools" ) || TechniqueSet.Contains( "shadowcaster" ) || TechniqueSet.Contains( "distfalloff" ) || TechniqueSet.Contains( "projected_decal" ));
 	public bool IsWater;
 	/// <summary>A flag, which the game's shader waves in the wind.</summary>
 	public bool IsFlag => TechniqueSet is not null && TechniqueSet.Contains( "_flag" );
 	/// <summary>Foam, which keeps some light of its own in the dark.</summary>
 	public bool WhiteWater;
+	/// <summary>World at War's leaves and grass: their vertex colours say how each point sways in the wind, and are not seen.</summary>
+	public bool IsFoliage => IsCanopy || TechniqueSet is not null && TechniqueSet.Contains( "dfoliage" );
+	/// <summary>A tree's leaves, which keep in their vertices' alpha how deep in its crown they are.</summary>
+	public bool IsCanopy => TechniqueSet is not null && TechniqueSet.Contains( "treecanopy" );
+	/// <summary>How dark a tree's leaves get towards the inside of its crown, from 0 to 1.</summary>
+	public float CanopyShade;
 	/// <summary>Fades as it is seen edge on, as the game's light shafts do.</summary>
 	public bool Falloff => TechniqueSet is not null && TechniqueSet.Contains( "falloff" );
 }
@@ -110,6 +140,19 @@ public sealed class WaveData
 	/// <summary>How many waves there are each way: a power of two.</summary>
 	public int Size;
 	public float[] Real, Imaginary, Speed;
+}
+
+/// <summary>A picture of ripples, the material's normal map, that slides over water three ways at once.</summary>
+public sealed class RippleData
+{
+	/// <summary>How far the ripples lean the water, and how many units the picture covers: none where the surface itself says how it lies.</summary>
+	public float Strength, Size;
+	/// <summary>The three ways it slides, in its own widths and heights a second.</summary>
+	public float[][] Slides = [[0, 0], [0, 0], [0, 0]];
+	/// <summary>How bright and how wide the sun's glint is.</summary>
+	public float[] Sun = [0, 1];
+	/// <summary>The colours it mirrors looking up at the sky and low across the ground.</summary>
+	public float[] Sky = [0.5f, 0.5f, 0.5f], Ground = [0.5f, 0.5f, 0.5f];
 }
 
 /// <summary>Pixels stored inside a zone (lightmaps, small images); other images are .iwi files.</summary>

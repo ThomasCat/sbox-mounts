@@ -2,7 +2,7 @@
 // Both games' water (wc_water), which their shaders draw the same way but for how light is kept: Call of Duty 4 works in
 // stored colour, Modern Warfare 2 in true brightness. The height of the waves comes from Waves.cs, which runs the games'
 // own simulation ahead of time. How far the water can be seen into is in the level's vertices: their alpha thins it out to nothing
-// along a shore.
+// along a shore. World at War's has no simulated waves: a picture of ripples slides over it three ways at once.
 
 #include "sbox/pass.slangh"
 #include "sbox/common_features.slangh"
@@ -68,6 +68,18 @@ float3 g_vWaterColor < Default3( 0.1, 0.1, 0.1 ); >;
 // how much it mirrors seen straight on and edge on, the power the angle is raised to between them, and the sun's glint
 float4 g_vEnvMapParms < Default4( 0.5, 0.9, 1, 1 ); >;
 
+// World at War's ripples: whether there are any, how strong they are, and how many units a picture of them covers, or
+// none where the surface says itself how it lies; then the three ways it slides, and how bright and how wide the sun's glint is
+Texture2D g_tRipples < SrgbRead( false ); >;
+SamplerState g_sRipples < Filter( ANISOTROPIC ); AddressU( WRAP ); AddressV( WRAP ); >;
+float3 g_vRipples < Default3( 0, 0, 0 ); >;
+float4 g_vRippleSlides < Default4( 0, 0, 0, 0 ); >;
+float2 g_vRippleSlide3 < Default2( 0, 0 ); >;
+float2 g_vRippleSun < Default2( 0, 1 ); >;
+// what they mirror of the sky and of the ground, where there is no more to go by; the open sea mirrors its sky alone
+float3 g_vRippleSky < Default3( 0.5, 0.5, 0.5 ); >;
+float3 g_vRippleGround < Default3( 0.5, 0.5, 0.5 ); >;
+
 bool DrawingDepth()
 {
 	#ifdef SBOX_PASS_SLANGH
@@ -111,6 +123,25 @@ float Sea( float2 uv, float level )
 		share *= 0.6;
 	}
 	return height;
+}
+
+/// <summary>The way the ripples lean the water at a point. Out at sea the three get coarser in turn the further off they are.</summary>
+float3 Ripples( float2 uv, float3 world, float away )
+{
+	float3 size = 1, share = 1;
+	if ( g_vRipples.z > 0 )
+	{
+		uv = world.xy / g_vRipples.z;
+		float3 octave = max( log2( away / 1500 ), 0 ) + float3( 0, 0.333, 0.666 );
+		share = frac( octave );
+		size = exp2( share - octave );
+		// each is gone by the time it changes size
+		share = share - share * share;
+	}
+	float2 lean = ( g_tRipples.Sample( g_sRipples, ( uv + g_vRippleSlides.xy * g_flTime ) * size.x ).ag - 0.5 ) * share.x
+		+ ( g_tRipples.Sample( g_sRipples, ( uv + g_vRippleSlides.zw * g_flTime ) * size.y ).ag - 0.5 ) * share.y
+		+ ( g_tRipples.Sample( g_sRipples, ( uv + g_vRippleSlide3 * g_flTime ) * size.z ).ag - 0.5 ) * share.z;
+	return normalize( float3( lean * g_vRipples.y, 1 ) );
 }
 
 /// <summary>Says the water takes none of the engine's screen-space reflections: see level.shader.</summary>
@@ -160,15 +191,20 @@ void KeepNoReflections()
 	uv += V.xy * ( 0.5 - Height( uv * 0.5, level - 1 ) ) * 0.0234375;
 	float here = Sea( uv, level );
 	float3 N = normalize( float3( Sea( uv + float2( 0.00390625, 0 ), level ) - here, Sea( uv + float2( 0, 0.00390625 ), level ) - here, 1 ) );
+	bool ripples = g_vRipples.x > 0.5;
+	if ( ripples ) N = Ripples( i.vTextureCoords.xy, world, length( i.vPositionWithOffsetWs.xyz ) );
 
 	// its own colour, darker where the waves lean, giving way to what it mirrors the lower it is looked along
 	float VdotN = dot( V, N );
 	float3 R = V - 2 * VdotN * N;
 	R.z = abs( R.z );
 	float mirror = saturate( lerp( g_vEnvMapParms.x, g_vEnvMapParms.y, pow( max( 1 - abs( VdotN ), 0.00001 ), g_vEnvMapParms.z ) ) );
+	if ( ripples ) mirror = saturate( exp2( abs( VdotN ) * g_vEnvMapParms.z ) * g_vEnvMapParms.y + g_vEnvMapParms.x );
 
 	float3 around;
-	if ( g_flHasProbe > 0.5 )
+	if ( ripples && g_vRipples.z > 0 ) around = g_vRippleSky;
+	else if ( ripples && g_flHasProbe < 0.5 ) around = R.z > 0.2 ? g_vRippleSky : g_vRippleGround;
+	else if ( g_flHasProbe > 0.5 )
 	{
 		float4 probe = g_tProbe.Sample( g_sCube, R );
 		around = g_flStored > 0.5 ? saturate( probe.rgb * probe.a * 4 ) : probe.rgb * probe.rgb;
@@ -183,7 +219,8 @@ void KeepNoReflections()
 
 	float glint = pow( max( mirror * ( dot( R, g_vSunDirection ) + 0.00075 ), 0.00001 ), 64 );
 	float3 light = lerp( g_vWaterColor * N.z, around, mirror );
-	light += glint * g_vSunColor * ( g_flStored > 0.5 ? g_vEnvMapParms.w : 1 );
+	if ( ripples ) light += mirror * g_vSunColor * g_vRippleSun.x * exp2( ( dot( R, g_vSunDirection ) - 1 ) / g_vRippleSun.y );
+	else light += glint * g_vSunColor * ( g_flStored > 0.5 ? g_vEnvMapParms.w : 1 );
 
 	KeepNoReflections();
 	return float4( Fogged( world, i.vPositionSs.xy, g_flStored > 0.5 ? ToLinear( light ) : light ), opacity );

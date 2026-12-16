@@ -96,4 +96,6 @@ public sealed class FxPlacement
 	public bool Loop;
 	public Vec3 Origin, Angles;
 	public float Delay;
+	/// <summary>The number a script sets it off by, or 0 for one that plays from the start.</summary>
+	public int Exploder;
 }

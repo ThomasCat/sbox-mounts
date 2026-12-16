@@ -68,7 +68,7 @@ public sealed class Mw2Tracers : Component
 			{
 				var place = streak.From + streak.Way * MathX.Lerp( tail, head, part / 4f ) + side * edge;
 				var c = data.Colors[part];
-				return new Vertex( place, new Vector4( part / 4f, edge < 0 ? 0 : 1, 0, 1 ), new Color( c[0], c[1], c[2], c[3] ).ToColor32() );
+				return new Vertex( place, new Vector4( part / 4f, edge < 0 ? 0 : 1, 0, -1 ), new Color( c[0], c[1], c[2], c[3] ).ToColor32() );
 			}
 			int v = 0;
 			for ( int i = 0; i < 4; i++ )

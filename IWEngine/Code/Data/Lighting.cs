@@ -28,6 +28,11 @@ public sealed class FogData
 	/// <summary>Where fog starts, and how far past its start it has hidden half of what is behind it.</summary>
 	public float Start, Halfway;
 	public float[] Color = new float[3];
+	/// <summary>
+	/// For fog that lies low, as World at War's does: how far up it is half as thick, and where it is as thick as it says.
+	/// Below that it is thicker still. No height is fog that is the same all the way up.
+	/// </summary>
+	public float HalfHeight, Base;
 	/// <summary>The most it hides, however far away.</summary>
 	public float MaxOpacity = 1;
 }

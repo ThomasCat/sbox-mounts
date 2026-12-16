@@ -1,4 +1,5 @@
 using IWEngine.Formats;
+using IWEngine.T4;
 using System.Globalization;
 using Sandbox.Rendering;
 
@@ -39,15 +40,20 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		["so_ghillies"] = "so_hidden_so_ghillies",
 	};
 
+	/// <summary>The level's own name, without a folder or an ending.</summary>
+	string MapName => PathUtil.StripExtension( worldName ) is var map ? map[(map.LastIndexOf( '/' ) + 1)..] : null;
+
+	public override string Title => Host.LevelCard( MapName ).Title ?? base.Title;
+
 	/// <summary>
 	/// The picture the game shows while a multiplayer level loads. The campaign loads behind a film, so its levels have the
 	/// picture the list of missions shows for them. Failing both, the level's overhead map.
 	/// </summary>
 	protected override Texture GetThumbnail()
 	{
-		var map = PathUtil.StripExtension( worldName );
-		map = map[(map.LastIndexOf( '/' ) + 1)..];
-		return (LevelPictures.TryGetValue( map, out var picture ) ? Host.LoadImage( picture ) : null)
+		var map = MapName;
+		return (Host.LevelCard( map ).Picture is { } card ? Host.LoadImage( card ) : null)
+			?? (LevelPictures.TryGetValue( map, out var picture ) ? Host.LoadImage( picture ) : null)
 			?? Host.LoadImage( "loadscreen_" + map ) ?? Host.LoadImage( "mw2_" + map ) ?? Host.LoadImage( map ) ?? Host.LoadImage( "compass_map_" + map );
 	}
 
@@ -114,9 +120,10 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 			if ( !barrelClips.Contains( e.GetValueOrDefault( "targetname" ) ?? "" ) && e.GetValueOrDefault( "classname" ) == "script_brushmodel" && e.GetValueOrDefault( "model" ) is { Length: > 1 } m && m[0] == '*' && int.TryParse( m[1..], out int index ) )
 				brushModels[index] = Floats( e.GetValueOrDefault( "origin" ), 3 ) is { } at ? ModelBuild.ToVector( at ) : Vector3.Zero;
 		world.Surfaces.RemoveAll( surface => surface.BrushModel != 0 && !brushModels.ContainsKey( surface.BrushModel ) );
+		NotePieces( entities );
 		foreach ( var surface in world.Surfaces )
 		{
-			if ( surface.BrushModel == 0 ) continue;
+			if ( surface.BrushModel == 0 || _pieces.ContainsKey( surface.BrushModel ) ) continue;
 			var origin = brushModels[surface.BrushModel];
 			for ( int i = 0; i < surface.Positions.Length; i++ ) surface.Positions[i] += origin[i % 3];
 		}
@@ -144,6 +151,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 
 	void BuildObjects( Zone zone, uint address, WorldData world, ClipMapData clip, List<Dictionary<string, string>> entities, Dictionary<int, Vector3> brushModels, Dictionary<string, string> worldspawn )
 	{
+		NoteWalked( entities );
 		BuildWorld( zone, world, address );
 
 		new GameObject( true, "collision rules" ).AddComponent<IWMapCollision>();
@@ -175,6 +183,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		nav.AgentStepSize = 18;
 		nav.IsEnabled = true;
 		BuildLater( zone, entities, worldspawn );
+		BuildWaw( zone, clip, entities );
 		BuildEntities( entities );
 		BuildCourse( zone, entities );
 		BuildLooseObjects( zone );
@@ -300,6 +309,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 			}
 			return materials[(name, key)] = material;
 		}
+		BuildPieces( world, Baked );
 		if ( ModelBuild.AddMeshes( Host, builder, world.Surfaces, baked: Baked ) == 0 ) return;
 
 		var go = new GameObject( true, "world" ) { IsStatic = true };
@@ -340,6 +350,12 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 				if ( brush.Glass > 0 && brush.Glass <= panes ) continue;
 				var kind = Contents.Kind( brush.Contents );
 				var origin = Vector3.Zero;
+				if ( _pieces.TryGetValue( brush.Model, out var piece ) )
+				{
+					// what moves has its own
+					if ( kind != CollisionKind.None ) piece.Add( kind, brush );
+					continue;
+				}
 				if ( brush.Model != 0 && !brushModels.TryGetValue( brush.Model, out origin ) ) continue;
 				var points = ModelBuild.Points( brush.Points ).Select( p => p + origin ).ToList();
 				if ( brush.Ladder ) BuildLadder( points, ref ladders );
@@ -410,6 +426,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 				go.AddComponent<IWPlayerClip>();
 			}
 			else go.AddComponent<IWSurface>().Type = type;
+			if ( kind != CollisionKind.Solid && Host is WawMount ) go.AddComponent<WawReach>();
 			if ( kind == CollisionKind.ShotClip ) go.Tags.Add( "bulletclip" );
 			if ( ofModels || kind == CollisionKind.ShotClip ) go.Tags.Add( IWMapCollision.ModelTag );
 			var collider = go.AddComponent<ModelCollider>();
@@ -495,7 +512,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 				if ( toLight.Length > 0.01f ) go.WorldRotation = Rotation.LookAt( -toLight.Normal );
 				var spot = go.AddComponent<SpotLight>();
 				spot.LightColor = color;
-				IWLight.Fade( spot, light.Radius );
+				IWLight.Fade( spot, light.Radius, Host is WawMount ? LightFalloff( light.Definition ) : null );
 				spot.ConeOuter = MathF.Acos( Math.Clamp( light.CosOuter, -1, 1 ) ).RadianToDegree();
 				spot.ConeInner = MathF.Acos( Math.Clamp( light.CosInner, -1, 1 ) ).RadianToDegree();
 				spot.Shadows = light.Shadows;
@@ -504,7 +521,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 			{
 				var point = go.AddComponent<PointLight>();
 				point.LightColor = color;
-				IWLight.Fade( point, light.Radius );
+				IWLight.Fade( point, light.Radius, Host is WawMount ? LightFalloff( light.Definition ) : null );
 				point.Shadows = light.Shadows;
 			}
 		}
@@ -622,6 +639,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		fog.SunLightingEnabled = false;
 		fog.SkyBlurDistanceEnabled = false;
 		fog.SkyAffect = 0;
+		if ( level.HalfHeight > 0 ) BuildLowFog( level, fog );
 	}
 
 	/// <summary>The furthest the game draws what is too slight to cast a shadow worth having.</summary>
@@ -741,6 +759,7 @@ sealed partial class MapLoader( string zoneName, string worldName ) : SceneLoade
 		float flat = (Floats( worldspawn.GetValueOrDefault( "ambient" ), 1 ) ?? [0])[0];
 		ambient.AddComponent<AmbientLight>().Color = _shade.r + _shade.g + _shade.b > 0 ? _shade.WithAlpha( 1 ) : Host.LightColor( tint[0] * flat, tint[1] * flat, tint[2] * flat );
 
+		if ( BuildSkyModel( worldspawn ) ) return;
 		if ( Host.LoadImage( world.SkyImage ) is not null && Material.Load( Host.ResourcePath( IWGameMount.SkyPath( worldName ), ".vmat" ) ) is { } material )
 		{
 			var sky = new GameObject( true, "sky" );

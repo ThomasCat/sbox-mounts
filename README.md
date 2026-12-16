@@ -119,6 +119,12 @@ Games are ordered within each engine by the share of applicable features support
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Call of Duty 4: Modern Warfare](https://store.steampowered.com/app/7940) | `cod4` | ⚠️ | ❌ | ⚠️ | ✅ | ⚠️ | ✅ | ✅ |
 
+### T4 (Treyarch's IW Engine 3)
+
+| Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Call of Duty: World at War](https://store.steampowered.com/app/10090) | `waw` | ⚠️ | ⚠️ | ⚠️ | ✅ | ⚠️ | ✅ | ✅ |
+
 ### IW Engine 4
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |

@@ -305,6 +305,9 @@ sealed class SoundLoader( string file, bool loop = false ) : ResourceLoader<IWGa
 		if ( data is null || data.Length == 0 ) return null;
 		if ( PathUtil.Extension( file ) == ".mp3" ) return SoundFile.FromMp3( Path, data, new SoundFile.LoadOptions { Loop = loop } );
 
+		if ( Xwma.IsXwma( data ) )
+			return Xwma.Decode( data, out int rate, out int channels ) is { Length: > 0 } samples
+				? SoundFile.FromPcm( Path, samples, new SoundFile.PcmOptions { Channels = channels, Rate = (uint)rate, Bits = 16, Loop = loop } ) : null;
 		var info = Wav.Parse( data );
 		if ( info is null ) return null;
 		// A few files have a marker left in them by whoever recorded them. The engine takes one to mean the sound goes round
@@ -313,6 +316,7 @@ sealed class SoundLoader( string file, bool loop = false ) : ResourceLoader<IWGa
 		return info.Encoding switch
 		{
 			WavEncoding.Pcm => SoundFile.FromWav( Path, data, new SoundFile.LoadOptions { Loop = loop } ),
+			WavEncoding.MsAdpcm => SoundFile.FromPcm( Path, Adpcm.Unpack( data, info ), new SoundFile.PcmOptions { Channels = info.Channels, Rate = (uint)info.SampleRate, Bits = 16, Loop = loop } ),
 			WavEncoding.Mp3 => SoundFile.FromMp3( Path, data.AsSpan( info.DataOffset, info.DataLength ), new SoundFile.LoadOptions { Loop = loop } ),
 			_ => null,
 		};

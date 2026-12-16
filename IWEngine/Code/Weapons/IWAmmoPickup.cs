@@ -32,7 +32,7 @@ public sealed class IWAmmoPickup : Component, Component.ICollisionListener, Comp
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void Taken( Vector3 at )
 	{
-		if ( Application.IsDedicatedServer || ContentMount?.PickSound( "weap_ammo_pickup" ) is not { } file || Sound.PlayFile( file ) is not { } handle ) return;
+		if ( Application.IsDedicatedServer || ContentMount?.PickSound( "weap_ammo_pickup" ) is not { } file || Sound.PlayFile( file, ContentMount.Level( "weap_ammo_pickup" ) ) is not { } handle ) return;
 		handle.Position = at;
 	}
 }

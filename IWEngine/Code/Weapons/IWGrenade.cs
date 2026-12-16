@@ -33,7 +33,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 	ThrowData Thrown => (_info ??= ContentMount?.GetWeaponInfo( WeaponName ))?.Data is { } data ? data.Thrown ?? data.Launched : null;
 	/// <summary>Smoke that marks where an airdrop is to come down.</summary>
 	StreakInfo Marks => Streaks.Of( WeaponName );
-	bool IsCharge => Thrown is { Timed: false, Flight: null } && Marks is null;
+	bool IsCharge => Thrown is { Timed: false, Flight: null, Breaks: false } && Marks is null;
 
 	Vector3 _velocity, _normal = Vector3.Up;
 	Angles _angles;
@@ -82,6 +82,9 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		WorldRotation = _angles.ToRotation();
 	}
 
+	/// <summary>Has its fuse burn from the start again.</summary>
+	internal void Rewind() { if ( Thrown is { Timed: true } thrown ) _fuse = thrown.Fuse; }
+
 	static float Either( float least, float most ) => Game.Random.Float( least, most ) * (Game.Random.Int( 0, 1 ) == 0 ? -1 : 1);
 
 	/// <summary>The charges of a kind that someone has out.</summary>
@@ -99,6 +102,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		var renderer = AddComponent<ModelRenderer>();
 		renderer.Flags |= ComponentFlags.NotNetworked | ComponentFlags.NotSaved;
 		renderer.Model = model;
+		ContentMount.Threw( this );
 		if ( !IsCharge ) return;
 
 		// a charge can be shot, but is no more in the way of a player than the rest of what lies about
@@ -143,6 +147,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 			return;
 		}
 
+		if ( _leaping ) { Rise( Time.Delta ); return; }
 		if ( _still && !KeepStill() )
 		{
 			_still = Armed = false;
@@ -152,7 +157,8 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		if ( !_still ) Fly( thrown, Time.Delta );
 		else if ( IsCharge && !Armed && _lain > ArmTime ) Armed = true;
 
-		if ( Armed && thrown.Sticks == Stickiness.GroundWithYaw && _blow is null ) Watch();
+		if ( Armed && thrown.Leap is { } leap ) WatchAbout( leap );
+		else if ( Armed && thrown.Sticks == Stickiness.GroundWithYaw && _blow is null ) Watch();
 	}
 
 	/// <summary>Goes along with what it lies on. Returns false once there is nothing there any more.</summary>
@@ -207,6 +213,12 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 			{
 				WorldPosition = position;
 				if ( Lands( thrown, flight, tr ) ) return;
+			}
+			else if ( thrown.Breaks )
+			{
+				WorldPosition = position;
+				Explode( thrown, tr.Normal, IWSurface.Of( tr ) );
+				return;
 			}
 			Bounce( thrown, tr );
 		}
@@ -447,6 +459,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		else if ( over is { } top ) ShowBlast( top, Vector3.Up, WorldRotation.Forward, IWSurface.Index( "water" ) );
 		FlashSoldiers( thrown, origin );
 		Hurt( thrown, origin );
+		ContentMount?.WentOff( Scene, _info.Data, Thrower, origin, _spared );
 		Scene.GetSystem<IWBattle>()?.HearBlast( _blownBy.IsValid() ? _blownBy : Thrower, origin );
 		GameObject.Destroy();
 	}
@@ -507,6 +520,8 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 	/// <summary>What the blast does to the senses of the player at this machine.</summary>
 	void Daze( ThrowData thrown, Vector3 origin, Vector3 ahead )
 	{
+		// a blast of no kind stuns when it is a grenade's, and is a blast like any other when it is fired
+		bool stuns = thrown.Blast == BlastKind.None && thrown.Flight is null;
 		if ( thrown.Blast is not (BlastKind.Grenade or BlastKind.Rocket or BlastKind.Flashbang or BlastKind.None) || LocalPlayer is not { } player ) return;
 
 		if ( thrown.Blast == BlastKind.Flashbang )
@@ -527,7 +542,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		if ( off >= thrown.Radius ) return;
 		float share = Reach( thrown, origin, ahead, player.GameObject, bounds, true );
 		if ( share <= 0 ) return;
-		if ( thrown.Blast == BlastKind.None )
+		if ( stuns )
 			IWShellShock.Begin( player, ContentMount, ShockKind.Stun, 2 + 4 * (1 - MathF.Min( player.WorldPosition.Distance( origin ) / thrown.Radius, 1 )) );
 		else if ( Damage( thrown, off ) * share > 10 ) IWShellShock.Begin( player, ContentMount, ShockKind.Blast, 0.5f );
 	}
@@ -663,7 +678,7 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		}
 
 		// the lights on C4 and semtex, and the claymore's beams
-		bool lit = Armed || thrown.SticksToPeople;
+		bool lit = (Armed || thrown.SticksToPeople) && mount.HasChargeLights;
 		if ( lit && _light is null )
 		{
 			if ( !_tag.IsValid() )

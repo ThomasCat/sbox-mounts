@@ -43,7 +43,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 
 		if ( Streak is not null ) { SetupStreak( w ); return; }
 
-		UsesAmmo = UsesClips = true;
+		UsesAmmo = UsesClips = w.FlameTable is null;
 		StartingAmmo = Reserve( w );
 		Fit( info );
 	}
@@ -59,6 +59,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		// a bolt or pump is worked between shots
 		PrimaryDelay = Math.Max( 0.05f, w.FireTime );
 		if ( w.BoltAction ) PrimaryDelay += info.Durations.GetValueOrDefault( "rechamber", 0.8f );
+		_ownDelay = PrimaryDelay;
 		PrimaryAutomatic = w.Fire == WeaponFire.FullAuto;
 		DeployTime = w.RaiseTime;
 
@@ -99,11 +100,13 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
+		QuickenFire();
 		AddReloadAmmo();
 		SendRide();
 		if ( GetComponent<ModelRenderer>( true ) is { } loose ) loose.Enabled = !IsHeld;
 		ShowThrown();
 		UpdateAim();
+		UpdateFlame();
 	}
 
 	/// <summary>The view the game shows from the hip, which its weapons give their aimed views against.</summary>
@@ -180,7 +183,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		if ( IsReloading && could && !_sprintBroken ) CancelReload();
 		Sprinting = could && !_sprintBroken && !IsReloading && !Busy;
 		if ( was && !Sprinting )
-			_sprintRecovered = Info?.Durations.GetValueOrDefault( "sprint_out" ) ?? 0;
+			_sprintRecovered = Info is { } info ? info.Durations.TryGetValue( "sprint_out", out float time ) ? time : info.Data.SprintOut : 0;
 	}
 
 	// what is thrown works the trigger itself
@@ -221,6 +224,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	{
 		if ( Info is not { } info ) { base.PrimaryAttack(); return; }
 		if ( Launches ) { Launch( info ); return; }
+		if ( IsFlamethrower ) { Burn( info ); return; }
 		if ( IsHeld && !TakePrimaryAmmo() ) { _burstLeft = 0; return; }
 		CountBurst();
 
@@ -247,7 +251,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	}
 
 	/// <summary>Whether the gun has a silencer, and is heard by hardly anyone.</summary>
-	bool Quiet => !AltMode && (WeaponName?.Contains( "silencer" ) == true || WeaponName?.Contains( "_sd" ) == true);
+	bool Quiet => !AltMode && (WeaponName?.Contains( "silence" ) == true || WeaponName?.Contains( "_sd" ) == true);
 
 	/// <summary>Whether it is held by someone who is seen and heard from outside, as a computer's soldier is even on the host's own machine.</summary>
 	bool Outside => IsProxy || IsHeld && Holder is not PlayerController;
@@ -536,8 +540,23 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 
 	public override void Reload()
 	{
-		ReloadTime = Clip1 <= 0 ? ReloadEmptyTime : ReloadFullTime;
+		ReloadTime = (Clip1 <= 0 ? ReloadEmptyTime : ReloadFullTime) * ReloadScale;
+		if ( Segmented ) ReloadStartTime = (Info?.Data.ReloadStartTime ?? 0) * ReloadScale;
 		base.Reload();
+	}
+
+	/// <summary>How long a reload takes whoever holds it, against the weapon's own time.</summary>
+	internal float ReloadScale => T4.WawPerks.Has( Holder as PlayerController, T4.WawPerk.SpeedCola ) ? T4.WawPerks.ReloadScale : 1;
+
+	/// <summary>The time from one shot to the next as the weapon has it, without what its holder has drunk.</summary>
+	float _ownDelay;
+
+	/// <summary>Fires quicker in the hands of someone who has drunk Double Tap.</summary>
+	void QuickenFire()
+	{
+		if ( Info?.Data.Thrown is not null ) return;
+		if ( _ownDelay <= 0 ) _ownDelay = PrimaryDelay;
+		PrimaryDelay = _ownDelay * (T4.WawPerks.Has( Holder as PlayerController, T4.WawPerk.DoubleTap ) ? T4.WawPerks.FireScale : 1);
 	}
 
 	TimeSince _reloadStarted;
@@ -558,7 +577,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	void AddReloadAmmo()
 	{
 		if ( !Networking.IsHost || !IsReloading || _ammoAdded || Segmented || Info is not { } info ) return;
-		float add = info.Data.ReloadAddTime;
+		float add = info.Data.ReloadAddTime * ReloadScale;
 		if ( add <= 0 || _reloadStarted < add ) return;
 		_ammoAdded = true;
 		int want = ReloadFillTarget - Clip1;
@@ -622,8 +641,10 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 
 	internal void PlayAlias( string alias )
 	{
-		if ( Application.IsDedicatedServer || ContentMount is not { } mount || mount.PickSound( alias, mount.SoundZone( WeaponName ) ) is not { } file ) return;
-		var handle = Sound.PlayFile( file );
+		if ( Application.IsDedicatedServer || ContentMount is not { } mount ) return;
+		if ( mount.PlayLayers( alias, mount.SoundZone( WeaponName ), IsHeld && !Outside ? null : WorldPosition ) is not null ) return;
+		if ( mount.PickSound( alias, mount.SoundZone( WeaponName ) ) is not { } file ) return;
+		var handle = Sound.PlayFile( file, mount.Level( alias, mount.SoundZone( WeaponName ) ) );
 		if ( handle is null ) return;
 		handle.Position = WorldPosition;
 		handle.Parent = GameObject;
@@ -688,6 +709,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	protected override void OnDestroy()
 	{
 		DestroyWorldModel();
+		EndFlame();
 		if ( IsActive || _outline.IsValid() ) StopStreak();
 		base.OnDestroy();
 	}
@@ -710,7 +732,8 @@ public sealed class IWWeaponView : BaseWeaponModel
 	// the animation showing, which for a launcher goes by whether its rocket is in it
 	string _showing;
 	List<(float Time, string Alias)> _notes;
-	int _note;
+	List<(float Time, string Name)> _events;
+	int _note, _event;
 
 	/// <summary>Whether a magazine or a round is going in, rather than the hands getting ready for it or finishing.</summary>
 	internal bool Reloading => _role is "reload" or "reload_empty";
@@ -729,7 +752,8 @@ public sealed class IWWeaponView : BaseWeaponModel
 		_time = 0;
 		_loop = role is "idle" or "idle_empty" or "sprint_loop";
 		_notes = info.Notes.GetValueOrDefault( role );
-		_note = 0;
+		_events = info.Events.GetValueOrDefault( role );
+		_note = _event = 0;
 		_applied = false;
 		return true;
 	}
@@ -813,19 +837,22 @@ public sealed class IWWeaponView : BaseWeaponModel
 		}
 		else if ( !Weapon.Sprinting && sprinting && !Play( "sprint_out" ) ) Idle();
 
-		_time += Time.Delta;
+		_time += _role is "reload" or "reload_empty" or "reload_start" or "reload_end" ? Time.Delta / Weapon.ReloadScale : Time.Delta;
 		while ( _notes is not null && _note < _notes.Count && _notes[_note].Time <= _time )
 			Weapon.PlayAlias( _notes[_note++].Alias );
+		while ( _events is not null && _event < _events.Count && _events[_event].Time <= _time )
+			Weapon.ContentMount?.Noted( this, _events[_event++].Name );
 
 		if ( _time >= _duration )
 		{
 			if ( _loop )
 			{
 				_time %= MathF.Max( _duration, 0.001f );
-				_note = 0;
+				_note = _event = 0;
 			}
 			else if ( _next is not null && Play( _next ) ) { }
 			// the pin is out, and the arm stays back until it is let go
+			else if ( Weapon.Flaming && _role is "fire" ) _time = 0;
 			else if ( _role is "hold_fire" or "quick_drop" || Weapon.Throwing && _role is "fire" or "fire_last" or "detonate" ) _time = _duration;
 			else if ( Weapon.IsReloading && _role is "reload_start" or "reload" ) _time = _duration;
 			else Idle();

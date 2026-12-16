@@ -89,12 +89,13 @@ float4 LevelFog( float3 world )
 	if ( feather > 0 )
 	{
 		float3 behind = Depth::GetWorldPosition( i.vPositionSs.xy );
-		float gap = distance( behind, g_vCameraPositionWs ) - distance( i.vWorld, g_vCameraPositionWs );
+		// one that is drawn nearer the eye than it is softens from where it is
+		float gap = distance( behind, g_vCameraPositionWs ) - distance( i.vWorld, g_vCameraPositionWs ) - ( i.vTexCoord.w < -0.5 ? -1 - i.vTexCoord.w : i.vTexCoord.w );
 		alpha *= saturate( gap / feather );
 	}
 
-	// some of the game's materials are drawn without fog
-	bool foggy = i.vTexCoord.w < 0.5;
+	// some of the game's materials are drawn without fog, and have this below zero
+	bool foggy = i.vTexCoord.w > -0.5;
 	float keep = foggy ? Fog::Transmittance( i.vWorld, i.vPositionSs.xy ) : 1;
 
 	// The game blends into a frame that holds stored (gamma) colour, so an added flame lifts a bright sky far more than

@@ -23,6 +23,8 @@ sealed class GunMotion
 	float _swayLeft, _swayUp, _swayPitch, _swayYaw;
 
 	Vector3 _move, _turn;
+	/// <summary>How far into its sprint the gun is, from 0 to 1, where the weapon says where that takes it.</summary>
+	float _sprint;
 	float _idleTime, _idleShare = 1;
 
 	float _clock, _landed = -10, _dip, _falling;
@@ -64,6 +66,7 @@ sealed class GunMotion
 		if ( onGround && speed >= 10 )
 		{
 			float factor = crouched ? (aimed ? 0.315f : 0.34f) : (aimed ? 0.305f : 0.335f);
+			if ( sprinting ) factor *= d.SprintPace;
 			_cycle = (_cycle + factor * MathF.Min( speed / runSpeed, 2 ) * dt * 1000) % 256;
 		}
 		else if ( speed < 1 ) _cycle = 0;
@@ -82,6 +85,7 @@ sealed class GunMotion
 		}
 		_wasOnGround = onGround;
 
+		_sprint = d.SprintMove is null ? 0 : _sprint.Approach( sprinting ? 1 : 0, dt / MathF.Max( sprinting ? d.SprintIn : d.SprintOut, 0.001f ) );
 		UpdateSway( d, dt, view, aim );
 		UpdateKick( d, dt, aim );
 		UpdateMove( d, dt, speed, crouched, aim );
@@ -165,7 +169,7 @@ sealed class GunMotion
 			yaw += MathF.Sin( _viewIdleTime * 0.0007f ) * size * 0.01f;
 			pitch += MathF.Sin( _viewIdleTime * 0.001f ) * size * 0.01f;
 
-			var (bobPitch, bobYaw, bobRoll) = GunBob( speed, crouched );
+			var (bobPitch, bobYaw, bobRoll) = GunBob( d, speed, crouched );
 			float keep = (1 - (1 - d.AimBob) * aim) * aim;
 			pitch += bobPitch * keep;
 			yaw += bobYaw * keep;
@@ -182,10 +186,11 @@ sealed class GunMotion
 	}
 
 	/// <summary>The walking bob's turn of the gun, a quarter turn ahead of the view's.</summary>
-	(float Pitch, float Yaw, float Roll) GunBob( float speed, bool crouched )
+	(float Pitch, float Yaw, float Roll) GunBob( WeaponData d, float speed, bool crouched )
 	{
 		float c = _cycle / 255 * MathF.PI * 2 + MathF.PI / 4;
 		float pace = 0.16f * speed, across = Amplitude( crouched, false ), vertical = Amplitude( crouched, true );
+		if ( _sprinting ) (across, vertical) = (across * d.SprintBobAcross, vertical * d.SprintBobUp);
 		float pitch = -(MathF.Sin( c + c ) + MathF.Sin( c * 4 + MathF.PI / 2 ) * 0.2f) * 0.75f * MathF.Min( pace * vertical, 10 );
 		float yaw = -MathF.Min( pace * across, 10 ) * MathF.Sin( c );
 		float roll = MathF.Min( MathF.Sin( c - 0.4712389f ) * MathF.Min( pace * 1.5f * across, 10 ), 0 );
@@ -266,6 +271,17 @@ sealed class GunMotion
 		}
 		if ( crouched ) target += new Vector3( d.CrouchOffset[0], d.CrouchOffset[1], d.CrouchOffset[2] );
 		_move = new Vector3( Approach( target.x, _move.x, d.MoveRate, dt ), Approach( target.y, _move.y, d.MoveRate, dt ), Approach( target.z, _move.z, d.MoveRate, dt ) );
+		_move = Sprinted( _move, d.SprintMove, dt );
+	}
+
+	/// <summary>
+	/// Draws the gun toward where a sprint has it, harder the further into the sprint it is, until it is held there; as it
+	/// ends the gun is let go again by the same measure. The game does this once a frame, of which it is taken to have sixty.
+	/// </summary>
+	Vector3 Sprinted( Vector3 at, float[] to, float dt )
+	{
+		if ( _sprint <= 0 || to is null ) return at;
+		return Vector3.Lerp( at, new Vector3( to[0], to[1], to[2] ) * _sprint, 1 - MathF.Pow( 1 - _sprint, dt * 60 ) );
 	}
 
 	Angles GunTurn( WeaponData d, float dt, float speed, bool crouched, float aim )
@@ -283,6 +299,7 @@ sealed class GunMotion
 			target = new Vector3( turn[0], turn[1], turn[2] ) * share * (1 - aim);
 		}
 		_turn = new Vector3( Approach( target.x, _turn.x, d.RotRate, dt ), Approach( target.y, _turn.y, d.RotRate, dt ), Approach( target.z, _turn.z, d.RotRate, dt ) );
+		_turn = Sprinted( _turn, d.SprintRot, dt );
 		if ( aim < 0.5f )
 		{
 			float share = 1 - aim * 2;
@@ -305,7 +322,7 @@ sealed class GunMotion
 		pitch += MathF.Sin( _idleTime * 0.001f ) * amount * 0.01f;
 
 		// the walking bob
-		var (bobPitch, bobYaw, bobRoll) = GunBob( speed, crouched );
+		var (bobPitch, bobYaw, bobRoll) = GunBob( d, speed, crouched );
 		float keep = 1 - (1 - d.AimBob) * aim;
 		if ( d.AimOverlayed ) keep *= 1 - aim;
 		pitch += bobPitch * keep;

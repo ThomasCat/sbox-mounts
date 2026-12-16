@@ -22,6 +22,8 @@ public sealed class IWAmbience : Component
 	sealed class Emitter
 	{
 		public Vector3 Position;
+		/// <summary>For what sounds all along a line, its two ends: it is heard from wherever on it is nearest.</summary>
+		public (Vector3 From, Vector3 To)? Line;
 		public SoundAliasData Sound;
 		public SoundHandle Handle;
 		/// <summary>Started from its beginning, and to be moved to somewhere along it.</summary>
@@ -48,6 +50,13 @@ public sealed class IWAmbience : Component
 		}
 		StartTrack();
 		WaitForEvent();
+	}
+
+	/// <summary>Adds something else that sounds where it is, or all along a line.</summary>
+	internal void Add( string alias, Vector3 at, Vector3? to = null )
+	{
+		if ( Application.IsDedicatedServer || ContentMount?.PickAlias( alias, Map ) is not { } sound || System.IO.Path.GetFileNameWithoutExtension( sound.File ) == "null" ) return;
+		_emitters.Add( new Emitter { Position = at, Sound = sound, Line = to is { } end ? (at, end) : null } );
 	}
 
 	void StartTrack()
@@ -106,9 +115,16 @@ public sealed class IWAmbience : Component
 			}
 		}
 
+		var listener = Sound.Listener.Position;
+		foreach ( var emitter in _emitters )
+		{
+			if ( emitter.Line is not { } line ) continue;
+			var along = line.To - line.From;
+			emitter.Position = line.From + along * ((listener - line.From).Dot( along ) / MathF.Max( along.LengthSquared, 1 )).Clamp( 0, 1 );
+			if ( emitter.Handle is { IsValid: true } moved ) moved.Position = emitter.Position;
+		}
 		if ( !_nextCheck ) return;
 		_nextCheck = 0.2f;
-		var listener = Sound.Listener.Position;
 		foreach ( var emitter in _emitters )
 		{
 			// only what is near enough to hear is played
@@ -142,10 +158,21 @@ public sealed class IWAmbience : Component
 		if ( handle is null ) return null;
 		handle.Position = position;
 		handle.Distance = sound.MaxDistance;
-		// the game's fade: full to the near distance, then in a straight line to nothing at the far one
-		handle.Falloff = Fade( sound.MinDistance / MathF.Max( sound.MaxDistance, 1 ) );
+		// the game's fade: full to the near distance, then to nothing at the far one
+		float near = sound.MinDistance / MathF.Max( sound.MaxDistance, 1 );
+		handle.Falloff = sound.Fade is { Length: >= 4 } fade ? Fade( near, fade ) : Fade( near );
 		Plain( handle );
 		return handle;
+	}
+
+	/// <summary>A fade from the near distance along a curve of the game's, given as how far along and how loud there.</summary>
+	static Curve Fade( float near, float[] points )
+	{
+		near = near.Clamp( 0.001f, 0.99f );
+		var at = new List<(float X, float Y)> { (0, points[1]) };
+		for ( int i = 0; i + 1 < points.Length; i += 2 ) at.Add( (near + points[i] * (1 - near), points[i + 1]) );
+		float Slope( int i ) => i < 0 || i + 1 >= at.Count ? 0 : (at[i + 1].Y - at[i].Y) / MathF.Max( at[i + 1].X - at[i].X, 0.0001f );
+		return new Curve( at.Select( ( p, i ) => new Curve.Frame( p.X, p.Y, -Slope( i - 1 ), Slope( i ) ) { Mode = Curve.HandleMode.Linear } ).ToArray() );
 	}
 
 	static Curve Fade( float near )

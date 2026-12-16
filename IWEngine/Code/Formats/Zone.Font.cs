@@ -1,11 +1,9 @@
-using IWEngine.Formats;
+namespace IWEngine.Formats;
 
-namespace IWEngine.IW3;
-
-sealed partial class IW3Zone
+public abstract partial class Zone
 {
 	/// <summary>Reads a font: 0x18 bytes, with letters of 0x18 each.</summary>
-	public override FontData ReadFont( uint font )
+	public virtual FontData ReadFont( uint font )
 	{
 		int count = I32( font + 8 );
 		uint letters = U32( font + 0x14 ), material = U32( font + 0xC );
