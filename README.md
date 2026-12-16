@@ -84,7 +84,7 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Natural Selection 2](https://store.steampowered.com/app/4920) | `ns2` | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Natural Selection 2](https://store.steampowered.com/app/4920) | `ns2` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### id Tech 1 (Doom engine)
 

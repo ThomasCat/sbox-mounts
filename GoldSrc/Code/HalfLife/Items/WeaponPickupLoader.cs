@@ -1,10 +1,11 @@
 namespace GoldSrc.HalfLife;
 
-internal sealed class WeaponPickupLoader( TypeDescription type, string modelPath, string previewPath, string iconPath ) : ResourceLoader<GameMount>
+internal sealed class WeaponPickupLoader( TypeDescription type, GameplayModels.Variant model, string previewPath, string iconPath ) : ResourceLoader<GameMount>
 {
 	PrefabFile _prefab;
 	internal HudSprites Crosshairs => field ??= new( Host, System.IO.Path.GetFileNameWithoutExtension( Path ), "crosshair", "autoaim", "zoom", "zoom_autoaim" );
-	string ModelPath => $"mount://{Host.Ident}/{modelPath}.vmdl";
+	internal bool Original => model.Original;
+	string ModelPath => $"mount://{Host.Ident}/{model.Path}.vmdl";
 
 	internal void BindPresentation( StudioWeapon weapon, SkinnedModelRenderer renderer )
 	{
@@ -20,11 +21,12 @@ internal sealed class WeaponPickupLoader( TypeDescription type, string modelPath
 
 	protected override object Load()
 	{
-		var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", type.Title ).WithMetadata( "PreviewModel", $"mount://{Host.Ident}/{previewPath}.vmdl" );
+		var title = model.Title( type.Title );
+		var builder = new PrefabBuilder().WithName( Path ).WithMetadata( "Title", title ).WithMetadata( "PreviewModel", $"mount://{Host.Ident}/{previewPath}.vmdl" );
 		using ( builder.Scope() )
 		{
 			Game.ActiveScene.Enabled = false;
-			var root = new GameObject( true, type.Title );
+			var root = new GameObject( true, title );
 			root.NetworkMode = NetworkMode.Object;
 			root.Tags.Add( "removable" );
 			root.Tags.Add( "nocollide_props" );
@@ -35,7 +37,7 @@ internal sealed class WeaponPickupLoader( TypeDescription type, string modelPath
 			hull.Scale = renderer.Model.Bounds.Size;
 			hull.Center = renderer.Model.Bounds.Center;
 			root.AddComponent<Rigidbody>();
-			weapon.SetupPickup();
+			weapon.SetupPickup( title );
 		}
 		return _prefab = builder.Create();
 	}

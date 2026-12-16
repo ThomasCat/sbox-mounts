@@ -68,11 +68,14 @@ public abstract partial class SourceGameMount
 		}
 	}
 
+	private protected virtual bool IncludeContentDirectory( string folder ) => true;
+
 	internal IEnumerable<ContentSource> ScanContent( BaseFileSystem fs )
 	{
 		var primary = ContentDirectory;
 		var sources = new List<ContentSource>();
 		foreach ( var folder in fs.FindDirectory( "" )
+			.Where( IncludeContentDirectory )
 			.OrderBy( path => !path.Equals( primary, StringComparison.OrdinalIgnoreCase ) )
 			.ThenBy( path => path, StringComparer.OrdinalIgnoreCase ) )
 		{
@@ -142,6 +145,7 @@ public abstract partial class SourceGameMount
 		public BspFormat MapFormat { get; init; } = BspFormat.Default;
 		public readonly List<string> Errors = [];
 		public readonly HashSet<string> FemaleActors = new( StringComparer.OrdinalIgnoreCase );
+		public SoundMix SoundMix;
 		public readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Dictionary<string, string>>> Captions = new();
 		public readonly Dictionary<string, List<SourceFile>> CaptionFiles = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, SourceSurfaceDefinition> Surfaces = new( StringComparer.OrdinalIgnoreCase );

@@ -9,6 +9,46 @@ namespace SourceEngine2.Base;
 
 sealed partial class WorldScene
 {
+	readonly List<BBox> waterVolumes = [];
+
+	void ReadWater( MapLoader.ObjectEntry entry )
+	{
+		if ( entry.GetValue<bool>( "startdisabled" ) || entry.GetString( "model" ) is not { Length: > 0 } path ) return;
+		if ( local.ReadDependency( path.Replace( '\\', '/' ) ) is not { } bytes ) return;
+
+		foreach ( var group in CompiledModel.ReadPhysics( bytes, local ) )
+		foreach ( var part in Objects( group.GetValueOrDefault( "m_parts" ) ) )
+		{
+			if ( part.GetValueOrDefault( "m_rnShape" ) is not KV shapes ) continue;
+			foreach ( var shape in Objects( shapes.GetValueOrDefault( "m_hulls" ) ) )
+			{
+				if ( shape.GetValueOrDefault( "m_Hull" ) is not KV hull || hull.GetValueOrDefault( "m_Bounds" ) is not KV bounds ) continue;
+				var box = new BBox( Vector( bounds["m_vMinBounds"] ), Vector( bounds["m_vMaxBounds"] ) );
+				// WaterBody is rectangular. Keep irregular water and its shoreline on the original mesh.
+				var size = box.Size;
+				if ( size.z <= 1 || Convert.ToSingle( hull.GetValueOrDefault( "m_flVolume" ) ) < size.x * size.y * size.z * 0.999f ) continue;
+				waterVolumes.Add( box.Transform( entry.Transform ) );
+			}
+		}
+	}
+
+	// A func_water brush and its visible surface are stored separately. Replace
+	// only a matching plane so WaterBody owns both rendering and simulation.
+	bool CreateWater( GameObject parent, BBox plane )
+	{
+		foreach ( var box in waterVolumes )
+		{
+			if ( !plane.Mins.AlmostEqual( box.Mins.WithZ( box.Maxs.z ), 0.01f ) || !plane.Maxs.AlmostEqual( box.Maxs, 0.01f ) ) continue;
+			var go = new GameObject( parent, false, "Water" ) { LocalPosition = box.Center.WithZ( box.Maxs.z ) };
+			var water = go.AddComponent<WaterBody>();
+			water.Size = new Vector2( box.Size.x, box.Size.y );
+			water.Depth = box.Size.z;
+			go.Enabled = true;
+			return true;
+		}
+		return false;
+	}
+
 	PhysicsGroupDescription ReadPhysics()
 	{
 		var path = $"{folder}/world_physics";

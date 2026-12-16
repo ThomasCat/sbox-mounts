@@ -70,7 +70,7 @@ internal sealed partial class SourceMaterialBuilder
 			"cloud" => CreateCloud( resourceName ),
 			"volumeclouds" => CreateVolumeClouds( resourceName ),
 			"monitorscreen" => CreateMonitor( resourceName, mapSurface ),
-			"water" => CreateEffect( true, parameters, transforms, alpha, animation, resourceName ),
+			"water" => CreateWater( parameters, transforms, alpha, animation, resourceName ),
 			"worldvertextransition" => CreateSurface( "lightmappedgeneric", parameters, transforms, alpha, animation, resourceName, mapSurface: true ),
 			"lightmapped_4wayblend" => CreateSurface( "lightmapped_4wayblend", parameters, transforms, alpha, animation, resourceName, mapSurface: true ),
 			"vertexlitgeneric" or "lightmappedgeneric" or "unlitgeneric" or "vortwarp" or "worldtwotextureblend"
@@ -153,7 +153,8 @@ internal sealed partial class SourceMaterialBuilder
 		// SceneObject requires both attributes to bind a light probe to an unbaked draw.
 		var needsProbe = IsLitSurfaceShader( material )
 			&& material.GetFeature( "F_SOURCE_LIGHTMAP" ) == 0
-			&& material.GetFeature( "F_SOURCE_PROP_LIGHTING" ) == 0;
+			&& material.GetVector4( "g_nSourceLightmap" ).x == 0
+			&& material.GetVector4( "g_nSourcePropLighting" ).x == 0;
 		material.Attributes.Set( "NeedsLightProbe", needsProbe );
 		material.Attributes.Set( "UsesBakedLightingFromProbe", needsProbe );
 	}
@@ -167,5 +168,5 @@ internal sealed partial class SourceMaterialBuilder
 
 	internal static bool IsLitSurfaceShader( Material material ) => IsSurfaceShader( material )
 		&& material.ShaderName is not ("shaders/source1/unlitgeneric.shader" or "shaders/source1/monitorscreen.shader")
-		&& (material.ShaderName != "shaders/source1/vortwarp.shader" || material.GetFeature( "F_SOURCE_UNLIT" ) == 0);
+		&& (material.ShaderName != "shaders/source1/vortwarp.shader" || material.GetVector4( "g_bSourceUnlit" ).x == 0);
 }

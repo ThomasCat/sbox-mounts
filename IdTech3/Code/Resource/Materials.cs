@@ -142,9 +142,10 @@ public static class MaterialBuilder
 
 		material.SetFeature( "F_ID3_BLEND", blend );
 		material.SetFeature( "F_ID3_EXTENDED", resolved.Count > 4 ? 1 : 0 );
-		material.SetFeature( "F_ID3_ALPHA_TEST", alphaTest ? 1 : 0 );
+		material.SetFeature( "F_ID3_SURFACE", sky ? 2 : alphaTest || blend != 0 ? 1 : 0 );
 		material.SetFeature( "F_ID3_DEPTH_WRITE", depthWrite ? 1 : 0 );
-		material.SetFeature( "F_ID3_SKY", sky ? 1 : 0 );
+		material.Set( "g_nId3Blend", blend );
+		material.Set( "g_bId3DepthWrite", depthWrite );
 		material.SetFeature( "F_RENDER_BACKFACES", def is not null && def.Cull != CullMode.Front ? 1 : 0 );
 
 		float hasFarBox = 0;

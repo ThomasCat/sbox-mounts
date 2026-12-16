@@ -34,8 +34,11 @@ public sealed class FragGrenade : Grenade, Component.IDamageable
 		}
 		if ( blunt && !cut && attacker.IsValid() ) Thrower = attacker;
 		var body = GetComponent<Rigidbody>();
-		var delta = damage.Impulse.GetValueOrDefault() / body.MassOverride;
-		body.Velocity = blunt && !cut ? delta : body.Velocity + delta;
+		if ( !Explosion.AlreadyPushed( body, damage ) && damage.Impulse is { } impulse )
+		{
+			if ( blunt && !cut && body.Mass > 0 ) body.Velocity = impulse / body.Mass;
+			else body.ApplyImpulse( impulse );
+		}
 		Settled = false;
 		Health -= blunt && !cut ? 1 : damage.Damage;
 		if ( Health <= 0 ) Explode( damage.Position, normal: Vector3.Up );

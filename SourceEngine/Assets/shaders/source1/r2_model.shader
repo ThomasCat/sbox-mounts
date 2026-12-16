@@ -4,7 +4,6 @@
 
 Mode( Forward );
 Mode( Depth, S_MODE_DEPTH );
-#include "sbox/common_features.slangh"
 Feature( F_ALPHA_TEST, 0..1, "Rendering" );
 Feature( F_TRANSLUCENT, 0..1, "Rendering" );
 Feature( F_ADDITIVE, 0..1, "Rendering" );
@@ -42,12 +41,12 @@ struct PixelInput
 
 StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
-StaticCombo( S_ADDITIVE, F_ADDITIVE, Sys( ALL ) );
-StaticCombo( S_DOUBLE_SIDED, F_DOUBLE_SIDED, Sys( ALL ) );
 StaticCombo( S_LIGHTMAP, F_LIGHTMAP, Sys( ALL ) );
-StaticCombo( S_NO_DEPTH_TEST, F_NO_DEPTH_TEST, Sys( ALL ) );
 
-#if S_ADDITIVE
+DynamicComboRule( Allow1( S_ALPHA_TEST, S_TRANSLUCENT ) );
+bool g_bR2Additive < Default( 0 ); >;
+
+#if F_ADDITIVE
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, ONE );
 	RenderState( DstBlend, ONE );
@@ -60,9 +59,7 @@ StaticCombo( S_NO_DEPTH_TEST, F_NO_DEPTH_TEST, Sys( ALL ) );
 	RenderState( DepthWriteEnable, false );
 #endif
 
-#if S_DOUBLE_SIDED
-	RenderState( CullMode, NONE );
-#endif
+RenderState( CullMode, F_DOUBLE_SIDED ? NONE : BACK );
 
 // Decals lie on the surfaces they mark; Respawn biases their depth so they win, as Source's decals are (see lightmappedgeneric).
 RenderState( DepthBias, F_R2_DECAL ? 250 : 0 );
@@ -70,7 +67,7 @@ RenderState( SlopeScaleDepthBias, F_R2_DECAL ? 0.5 : 0 );
 RenderState( DepthBiasClamp, F_R2_DECAL ? 0.0005 : 0 );
 
 // Drawn over whatever is in front, as the guns' RUI screens are (see AmmoCounter).
-#if S_NO_DEPTH_TEST
+#if F_NO_DEPTH_TEST
 	RenderState( DepthEnable, false );
 #endif
 
@@ -285,11 +282,12 @@ float3 g_vR2UvTranslate < Default3( 0.0, 0.0, 0.0 ); >;            // c_uv1Trans
 		clip( opacity - g_flR2AlphaReference );
 	#endif
 
-	#if S_ADDITIVE
+	if ( g_bR2Additive )
+	{
 		// Godrays, glows and atmosphere cards: unlit, added to the frame, faded by the fog in front of them.
 		float transmittance = g_bFogEnabled ? Fog::Transmittance( positionWs, i.vPositionSs.xy ) : 1.0;
 		return float4( ( color.rgb * opacity + emissive * emissiveAlpha ) * transmittance, 1.0 );
-	#endif
+	}
 
 	if ( g_flR2Unlit > 0.5 )
 	{

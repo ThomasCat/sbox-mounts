@@ -39,7 +39,8 @@ public sealed class LaunchedBox : Component
 	internal void BlowUp()
 	{
 		var damage = new DamageInfo( Networking.IsActive ? MultiplayerDamage : Damage, owner, GameObject );
-		RadiusDamage.ApplyDamage( new Sphere( WorldPosition, DamageRadius ), damage, Momentum, GameObject );
+		damage.Tags.Add( "blast" );
+		RadiusDamage.ApplyDamage( new Sphere( WorldPosition, DamageRadius ), damage, Units.BlastForceScale( damage.Damage, Momentum ), GameObject );
 	}
 
 	internal void Launch( GameObject attacker, Vector3 direction, Vector3 ownerVelocity )

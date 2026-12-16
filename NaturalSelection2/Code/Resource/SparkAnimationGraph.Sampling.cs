@@ -19,6 +19,8 @@ internal sealed partial class SparkAnimationGraph
 			if ( layer.Start < 0 ) continue;
 			var control = controls[layer.Index];
 			var used = layer.Nodes.Select( n => n.Clip ).Where( c => c >= 0 ).Distinct().Order().ToArray();
+			// Empty action layers pass the pose through. A single-point blend space returns the bind pose.
+			if ( used.Length == 0 ) continue;
 			var current = Sample( control.Current, control.Time, output );
 			if ( layer.Index == 0 )
 				output = graph.Blend( Sample( control.Previous, control.PreviousTime, output ), current, control.Weight );

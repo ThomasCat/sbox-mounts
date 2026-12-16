@@ -24,17 +24,7 @@ sealed class SurfaceLibrary( Content content, string file, GameMount game ) : Re
 		return result;
 	} );
 
-	readonly Lazy<Dictionary<string, KV>> events = new( () =>
-	{
-		var result = new Dictionary<string, KV>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var bank in game.SurfaceSoundBanks )
-		{
-			if ( content.ReadDependency( $"soundevents/{bank}.vsndevts" ) is not { } bytes ) continue;
-			foreach ( var (name, value) in CompiledResource.Read( bytes ).ReadData() )
-				if ( value is KV data ) result.TryAdd( name, data );
-		}
-		return result;
-	} );
+	readonly Lazy<Dictionary<string, KV>> events = new( () => content.ReadSoundEvents( game.SurfaceSoundBanks ) );
 
 	protected override object Load() => content.Read( file );
 

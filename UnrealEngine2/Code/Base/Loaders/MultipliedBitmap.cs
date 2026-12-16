@@ -11,7 +11,7 @@ internal sealed class MultipliedBitmap( string first, string second ) : Resource
 		Texture Color( string path ) => Material.Load( $"mount://{Host.Ident}/{path}" )?.GetTexture( "g_tColor" );
 		if ( Color( first ) is not { IsError: false } a || Color( second ) is not { IsError: false } b ) return null;
 		var material = Material.Create( Path, "shaders/ue2/finalblend.shader" );
-		material.SetFeature( "F_UE2_COMBINER", 1 );
+		GameMount.SetCombiner( material, 1 );
 		material.SetFeature( "F_UE2_WRITE_DEPTH", 1 );
 		material.Set( "g_flColorOperation", (int)CombineColor.Multiply );
 		material.Set( "g_tColor", a );

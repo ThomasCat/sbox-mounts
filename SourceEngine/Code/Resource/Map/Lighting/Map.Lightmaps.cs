@@ -121,13 +121,14 @@ partial class MapLoader
 		return surfaces;
 	}
 
-	void BindLightmap( SourceMaterialOverrides bindings, int page )
+	void BindLightmap( SourceMaterialOverrides bindings, int page, bool hdr )
 	{
 		var textures = _lightmapPages[page].Textures;
-		bindings.Textures["g_tSourceLightmap"] = textures[0];
+		var name = hdr ? "g_tSourceLightmapHdr" : "g_tSourceLightmap";
+		bindings.Textures[name] = textures[0];
 		bindings.Scalars["g_flSourceHasBumpLightmap"] = textures.Length == 4 ? 1f : 0f;
 		for ( int plane = 1; plane < textures.Length; plane++ )
-			bindings.Textures[$"g_tSourceLightmap{plane}"] = textures[plane];
+			bindings.Textures[$"{name}{plane}"] = textures[plane];
 	}
 
 	struct FaceSurface

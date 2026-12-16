@@ -1,16 +1,13 @@
-StaticCombo( S_UE2_UV_MOTION, F_UE2_UV_MOTION, Sys( ALL ) );
-#if S_UE2_UV_MOTION
-	float4 g_vMotionInput < Default4( 1, 1, 0, 0 ); >;
-	float2 g_vMotionInputScroll < Default2( 0, 0 ); >;
-#endif
-#if S_UE2_UV_MOTION == 1
-	float4 g_vUVRotation < Default4( 0, 0, 0, 0 ); >;
-	float2 g_vUVPivot < Default2( 0, 0 ); >;
-#elif S_UE2_UV_MOTION == 2
-	float4 g_vWaveRatePhase < Default4( 1, 1, 0, 0 ); >;
-	float4 g_vWaveAmplitudeMode < Default4( 0.1, 0.1, 0, 0 ); >;
-	float2 g_vWavePivot < Default2( 0, 0 ); >;
-#endif
+int g_nUVMotion < Default( 0 ); >;
+float4 g_vMotionInput < Default4( 1, 1, 0, 0 ); >;
+float2 g_vMotionInputScroll < Default2( 0, 0 ); >;
+float4 g_vUVRotation < Default4( 0, 0, 0, 0 ); >;
+float2 g_vUVPivot < Default2( 0, 0 ); >;
+float4 g_vWaveRatePhase < Default4( 1, 1, 0, 0 ); >;
+float4 g_vWaveAmplitudeMode < Default4( 0.1, 0.1, 0, 0 ); >;
+float2 g_vWavePivot < Default2( 0, 0 ); >;
+bool g_bMoveOpacity < Default( 0 ); >;
+bool g_bMoveIllumination < Default( 0 ); >;
 
 float2 RotateUV( float2 uv, float4 rotation, float2 pivot )
 {
@@ -32,37 +29,20 @@ float2 RotateUV( float2 uv, float4 rotation, float2 pivot )
 
 float2 MotionUV( float2 uv )
 {
-	#if S_UE2_UV_MOTION
-		uv = uv * g_vMotionInput.xy + g_vMotionInput.zw + g_flTime * g_vMotionInputScroll;
-	#endif
-	#if S_UE2_UV_MOTION == 1
+	if ( g_nUVMotion == 0 ) return uv;
+	uv = uv * g_vMotionInput.xy + g_vMotionInput.zw + g_flTime * g_vMotionInputScroll;
+	if ( g_nUVMotion == 1 )
 		return RotateUV( uv, g_vUVRotation, g_vUVPivot );
-	#elif S_UE2_UV_MOTION == 2
-		float2 mode = g_vWaveAmplitudeMode.zw;
-		float2 cycle = fmod( g_flTime * g_vWaveRatePhase.xy, 1.0 ) + g_vWaveRatePhase.zw * 6.28318530718;
-		float2 wave = sin( cycle * lerp( 6.28318530718, 1.57079632679, step( 2, mode ) ) ) * g_vWaveAmplitudeMode.xy;
-		return uv + wave * lerp( float2( 1, 1 ), uv - g_vWavePivot, step( 1, mode ) );
-	#else
-		return uv;
-	#endif
+
+	float2 mode = g_vWaveAmplitudeMode.zw;
+	float2 cycle = fmod( g_flTime * g_vWaveRatePhase.xy, 1.0 ) + g_vWaveRatePhase.zw * 6.28318530718;
+	float2 wave = sin( cycle * lerp( 6.28318530718, 1.57079632679, step( 2, mode ) ) ) * g_vWaveAmplitudeMode.xy;
+	return uv + wave * lerp( float2( 1, 1 ), uv - g_vWavePivot, step( 1, mode ) );
 }
-
-#if S_UE2_OPACITY && S_UE2_UV_MOTION
-	bool g_bMoveOpacity < Default( 0 ); >;
-#endif
-
-#if S_UE2_UV_MOTION
-	bool g_bMoveIllumination < Default( 0 ); >;
-#endif
 
 void MaterialUVs( float2 uv, out float2 diffuse, out float2 opacity )
 {
 	float2 moved = MotionUV( uv );
-	#if S_UE2_OPACITY && S_UE2_UV_MOTION
-		diffuse = g_bMoveOpacity ? uv : moved;
-		opacity = g_bMoveOpacity ? moved : uv;
-	#else
-		diffuse = moved;
-		opacity = uv;
-	#endif
+	diffuse = g_bMoveOpacity ? uv : moved;
+	opacity = g_bMoveOpacity ? moved : uv;
 }

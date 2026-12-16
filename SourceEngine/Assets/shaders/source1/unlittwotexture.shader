@@ -4,7 +4,8 @@
 
 Mode( Forward );
 Mode( Depth, S_MODE_DEPTH );
-#include "sbox/common_features.slangh"
+Feature( F_RENDER_BACKFACES, 0..1, "Rendering" );
+Feature( F_ADDITIVE_BLEND, 0..1, "Blending" );
 Feature( F_TRANSLUCENT, 0..1, "Blending" );
 Feature( F_SOURCE_ALPHA_BLEND, 0..1, "Source 1" );
 Feature( F_SOURCE_ALPHA_WRITE, 0..1, "Source 1" );
@@ -53,14 +54,8 @@ struct PixelInput
 #endif
 
 #if ( PROGRAM == VFX_PROGRAM_PS )
-StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
-StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
-StaticCombo( S_SOURCE_ALPHA_BLEND, F_SOURCE_ALPHA_BLEND, Sys( ALL ) );
-StaticCombo( S_SOURCE_ALPHA_WRITE, F_SOURCE_ALPHA_WRITE, Sys( ALL ) );
-StaticCombo( S_SOURCE_IGNORE_Z, F_SOURCE_IGNORE_Z, Sys( ALL ) );
-DynamicComboRule( Requires1( S_ADDITIVE_BLEND, S_TRANSLUCENT ) );
-DynamicComboRule( Requires1( S_SOURCE_ALPHA_BLEND, S_TRANSLUCENT ) );
+bool g_bSourceAlphaBlend < Default( 0 ); >;
+bool g_bSourceAdditive < Default( 0 ); >;
 #define BLEND_MODE_ALREADY_SET
 #define DEPTH_STATE_ALREADY_SET
 #define CULL_MODE_ALREADY_SET
@@ -68,29 +63,17 @@ DynamicComboRule( Requires1( S_SOURCE_ALPHA_BLEND, S_TRANSLUCENT ) );
 #include "uv.hlsl"
 #include "frames.hlsl"
 
-RenderState( DepthEnable, !S_SOURCE_IGNORE_Z );
+RenderState( DepthEnable, !F_SOURCE_IGNORE_Z );
 RenderState( DepthFunc, GREATER_EQUAL );
-RenderState( DepthWriteEnable, !S_TRANSLUCENT && !S_SOURCE_IGNORE_Z );
-RenderState( BlendEnable, S_TRANSLUCENT );
-#if S_SOURCE_ALPHA_BLEND
-	RenderState( SrcBlend, SRC_ALPHA );
-#else
-	RenderState( SrcBlend, ONE );
-#endif
-#if S_ADDITIVE_BLEND
-	RenderState( DstBlend, ONE );
-#elif S_SOURCE_ALPHA_BLEND
-	RenderState( DstBlend, INV_SRC_ALPHA );
-#else
-	RenderState( DstBlend, ZERO );
-#endif
+RenderState( DepthWriteEnable, !F_TRANSLUCENT && !F_SOURCE_IGNORE_Z );
+RenderState( BlendEnable, F_TRANSLUCENT );
+RenderState( CullMode, F_RENDER_BACKFACES ? NONE : BACK );
+BoolAttribute( translucent, F_TRANSLUCENT != 0 );
+RenderState( SrcBlend, F_SOURCE_ALPHA_BLEND ? SRC_ALPHA : ONE );
+RenderState( DstBlend, F_ADDITIVE_BLEND ? ONE : F_SOURCE_ALPHA_BLEND ? INV_SRC_ALPHA : ZERO );
 RenderState( SrcBlendAlpha, ONE );
 RenderState( DstBlendAlpha, INV_SRC_ALPHA );
-#if S_SOURCE_ALPHA_WRITE
-	RenderState( ColorWriteEnable0, RGBA );
-#else
-	RenderState( ColorWriteEnable0, RGB );
-#endif
+RenderState( ColorWriteEnable0, F_SOURCE_ALPHA_WRITE ? RGBA : RGB );
 BoolAttribute( renderbackfaces, F_RENDER_BACKFACES != 0 );
 
 SamplerState g_sColor < Attribute( "g_tColorSampler" ); Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
@@ -124,17 +107,14 @@ float3 g_vSourceTexture2Scroll < Default3( 0, 0, 1 ); >;
 		float4 color = g_tColor.Sample( g_sColor, SourceFrameUv( uv, i.flSourceFrame ) )
 			* g_tTexture2.Sample( g_sTexture2, uv2 )
 			* float4( SourceProxyVector( g_vSourceColorTint, g_vSourceColorTintProxy ), saturate( SourceProxyScalar( g_flSourceAlpha, g_flSourceAlphaProxy ) ) ) * i.vVertexColor;
-		#if !S_SOURCE_ALPHA_BLEND
-			color.a = 1;
-		#endif
+		if ( !g_bSourceAlphaBlend ) color.a = 1;
 		if ( !S_SOURCE_SCREEN_OVERLAY && g_bFogEnabled )
 		{
 			float3 world = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
-			#if S_ADDITIVE_BLEND
+			if ( g_bSourceAdditive )
 				color.rgb *= Fog::Transmittance( world, i.vPositionSs.xy );
-			#else
+			else
 				color.rgb = Fog::Apply( world, i.vPositionSs.xy, color.rgb );
-			#endif
 		}
 		return color;
 	#endif

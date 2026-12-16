@@ -1,20 +1,10 @@
-StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
-StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
-#if !S_SOURCE_UNLIT
-	StaticCombo( S_SOURCE_LIGHTMAP, F_SOURCE_LIGHTMAP, Sys( ALL ) );
-	StaticCombo( S_SOURCE_LIGHTMAP_HDR, F_SOURCE_LIGHTMAP_HDR, Sys( ALL ) );
-	StaticCombo( S_SOURCE_PROP_LIGHTING, F_SOURCE_PROP_LIGHTING, Sys( ALL ) );
-	DynamicComboRule( Requires1( S_SOURCE_LIGHTMAP_HDR, S_SOURCE_LIGHTMAP ) );
-	DynamicComboRule( Allow1( S_SOURCE_LIGHTMAP, S_SOURCE_PROP_LIGHTING ) );
-#elif !defined( S_SOURCE_LIGHTMAP )
-	#define S_SOURCE_LIGHTMAP 0
+#if !S_SOURCE_VORTWARP
+	static const bool g_bSourceUnlit = S_SOURCE_UNLIT != 0;
 #endif
-StaticCombo( S_SOURCE_FRAMEBUFFER, F_SOURCE_FRAMEBUFFER, Sys( ALL ) );
-DynamicComboRule( Requires1( S_SOURCE_FRAMEBUFFER, S_TRANSLUCENT ) );
-DynamicComboRule( Allow1( S_SOURCE_FRAMEBUFFER, S_SOURCE_TEXTURE_ANIMATION ) );
-DynamicComboRule( Requires1( S_ADDITIVE_BLEND, S_TRANSLUCENT ) );
+bool g_bSourceAdditive < Default( 0 ); >;
+bool g_bSourceFramebuffer < Default( 0 ); >;
+int g_nSourceLightmap < Default( 0 ); >;
 
 #define BLEND_MODE_ALREADY_SET
 #if S_MODE_DEPTH && S_TRANSLUCENT
@@ -32,15 +22,11 @@ DynamicComboRule( Requires1( S_ADDITIVE_BLEND, S_TRANSLUCENT ) );
 #elif S_TRANSLUCENT
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, SRC_ALPHA );
-	#if S_ADDITIVE_BLEND
-		RenderState( DstBlend, ONE );
-	#else
-		RenderState( DstBlend, INV_SRC_ALPHA );
-	#endif
+	RenderState( DstBlend, F_ADDITIVE_BLEND ? ONE : INV_SRC_ALPHA );
 #endif
-#if S_ALPHA_TEST && !S_TRANSLUCENT
-	RenderState( AlphaToCoverageEnable, true );
-#endif
+RenderState( AlphaToCoverageEnable, false );
+RenderState( CullMode, F_RENDER_BACKFACES ? NONE : BACK );
+BoolAttribute( alphatest, F_ALPHA_TEST != 0 );
 BoolAttribute( renderbackfaces, F_RENDER_BACKFACES != 0 );
 
 SamplerState g_sColor < Attribute( "g_tColorSampler" ); Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
@@ -68,7 +54,7 @@ SamplerState g_sEnvSphere < Attribute( "g_tEnvSphereSampler" ); Filter( ANISO );
 #if S_SOURCE_CLOAK
 BoolAttribute( bWantsFBCopyTexture, true );
 #else
-BoolAttribute( bWantsFBCopyTexture, S_SOURCE_FRAMEBUFFER != 0 );
+BoolAttribute( bWantsFBCopyTexture, F_SOURCE_FRAMEBUFFER != 0 );
 #endif
 
 Texture2D g_tSourceScene < Attribute( "FrameBufferCopyTexture" ); SrgbRead( false ); >;
@@ -82,17 +68,14 @@ CreateInputTexture2D( SourceEnvMask, Linear, 8, "None", "_mask", "Source 1", Def
 CreateInputTexture2D( SourceSelfIllumMask, Linear, 8, "None", "_mask", "Source 1", Default4( 1, 1, 1, 1 ) );
 CreateInputTexture2D( SourcePhongExponent, Linear, 8, "None", "_mask", "Source 1", Default4( 1, 1, 1, 1 ) );
 CreateInputTexture2D( SourceBlendModulate, Linear, 8, "None", "_mask", "Source 1", Default4( 0.5, 0.5, 0, 1 ) );
-#if S_SOURCE_LIGHTMAP_HDR
-	CreateInputTexture2D( SourceLightmap, Linear, 16, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
-	CreateInputTexture2D( SourceLightmap1, Linear, 16, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
-	CreateInputTexture2D( SourceLightmap2, Linear, 16, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
-	CreateInputTexture2D( SourceLightmap3, Linear, 16, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
-#else
-	CreateInputTexture2D( SourceLightmap, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
-	CreateInputTexture2D( SourceLightmap1, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
-	CreateInputTexture2D( SourceLightmap2, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
-	CreateInputTexture2D( SourceLightmap3, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
-#endif
+CreateInputTexture2D( SourceLightmap, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
+CreateInputTexture2D( SourceLightmap1, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
+CreateInputTexture2D( SourceLightmap2, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
+CreateInputTexture2D( SourceLightmap3, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
+CreateInputTexture2D( SourceLightmapHdr, Linear, 16, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
+CreateInputTexture2D( SourceLightmapHdr1, Linear, 16, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
+CreateInputTexture2D( SourceLightmapHdr2, Linear, 16, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
+CreateInputTexture2D( SourceLightmapHdr3, Linear, 16, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
 CreateInputTextureCube( SourceEnvCube, Srgb, 8, "None", "_cube", "Source 1", Default4( 0, 0, 0, 1 ) );
 CreateInputTexture2D( SourceEnvSphere, Srgb, 8, "None", "_color", "Source 1", Default4( 0, 0, 0, 1 ) );
 CreateInputTexture2D( SourceWarpFlow, Linear, 8, "None", "_color", "Source 1", Default4( 0, 0, 0, 1 ) );
@@ -113,17 +96,14 @@ Texture2D g_tEnvMask < Channel( RGBA, Box( SourceEnvMask ), Linear ); OutputForm
 Texture2D g_tSelfIllumMask < Channel( RGBA, Box( SourceSelfIllumMask ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 Texture2D g_tPhongExponent < Channel( RGBA, Box( SourcePhongExponent ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 Texture2D g_tBlendModulate < Channel( RGBA, Box( SourceBlendModulate ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
-#if S_SOURCE_LIGHTMAP_HDR
-	Texture2D g_tSourceLightmap < Channel( RGBA, Box( SourceLightmap ), Linear ); OutputFormat( RGBA16161616 ); SrgbRead( false ); >;
-	Texture2D g_tSourceLightmap1 < Channel( RGBA, Box( SourceLightmap1 ), Linear ); OutputFormat( RGBA16161616 ); SrgbRead( false ); >;
-	Texture2D g_tSourceLightmap2 < Channel( RGBA, Box( SourceLightmap2 ), Linear ); OutputFormat( RGBA16161616 ); SrgbRead( false ); >;
-	Texture2D g_tSourceLightmap3 < Channel( RGBA, Box( SourceLightmap3 ), Linear ); OutputFormat( RGBA16161616 ); SrgbRead( false ); >;
-#else
-	Texture2D g_tSourceLightmap < Channel( RGBA, Box( SourceLightmap ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
-	Texture2D g_tSourceLightmap1 < Channel( RGBA, Box( SourceLightmap1 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
-	Texture2D g_tSourceLightmap2 < Channel( RGBA, Box( SourceLightmap2 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
-	Texture2D g_tSourceLightmap3 < Channel( RGBA, Box( SourceLightmap3 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
-#endif
+Texture2D g_tSourceLightmap < Channel( RGBA, Box( SourceLightmap ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
+Texture2D g_tSourceLightmap1 < Channel( RGBA, Box( SourceLightmap1 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
+Texture2D g_tSourceLightmap2 < Channel( RGBA, Box( SourceLightmap2 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
+Texture2D g_tSourceLightmap3 < Channel( RGBA, Box( SourceLightmap3 ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
+Texture2D g_tSourceLightmapHdr < Channel( RGBA, Box( SourceLightmapHdr ), Linear ); OutputFormat( RGBA16161616 ); SrgbRead( false ); >;
+Texture2D g_tSourceLightmapHdr1 < Channel( RGBA, Box( SourceLightmapHdr1 ), Linear ); OutputFormat( RGBA16161616 ); SrgbRead( false ); >;
+Texture2D g_tSourceLightmapHdr2 < Channel( RGBA, Box( SourceLightmapHdr2 ), Linear ); OutputFormat( RGBA16161616 ); SrgbRead( false ); >;
+Texture2D g_tSourceLightmapHdr3 < Channel( RGBA, Box( SourceLightmapHdr3 ), Linear ); OutputFormat( RGBA16161616 ); SrgbRead( false ); >;
 TextureCube g_tEnvCube < Channel( RGBA, Box( SourceEnvCube ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
 Texture2D g_tEnvSphere < Channel( RGBA, Box( SourceEnvSphere ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
 float g_flSourceHasEnvSphere < Default( 0 ); >;
@@ -168,7 +148,7 @@ float3 g_vSourceBlendScroll < Default3( 0, 0, 1 ); >;
 float3 g_vSourceColorTint < Default3( 1, 1, 1 ); >;
 float g_flSourceBlendTintByBaseAlpha < Default( 0 ); >;
 float g_flSourceBlendTintColorOverBase < Default( 0 ); >;
-float g_flSourceAlphaTestReference < Default( 0.5 ); >;
+float g_flSourceAlphaTestReference < Default( -1 ); >;
 float g_flSourceUseBaseAlpha < Default( 1 ); >;
 float4 g_vSourceTextureAlphaPresence < Default4( 1, 1, 1, 1 ); >;
 float g_flSourceDetailAlphaPresent < Default( 1 ); >;
@@ -301,6 +281,12 @@ float3 SourceRadiosityWeights( float3 normal )
 	return S_SOURCE_WORLD_TWO_TEXTURE ? weights : weights * weights;
 }
 
+float3 SourceLightmapSample( Texture2D ldr, Texture2D hdr, float2 uv )
+{
+	if ( g_nSourceLightmap == 2 ) return hdr.Sample( g_sSourceClamp, uv ).rgb;
+	return ldr.Sample( g_sSourceClamp, uv ).rgb;
+}
+
 float3 SourceBakedLighting( float2 uv, float3 normal, bool ssbump, float3 detail )
 {
 	float3 irradiance;
@@ -309,19 +295,18 @@ float3 SourceBakedLighting( float2 uv, float3 normal, bool ssbump, float3 detail
 		float3 weights = ssbump ? normal : SourceRadiosityWeights( normal );
 		if ( !ssbump && g_flSourceHasDetail > 0.5 && g_nSourceDetailMode == 10 )
 			weights *= 2 * detail;
-		irradiance = weights.x * g_tSourceLightmap1.Sample( g_sSourceClamp, uv ).rgb
-			+ weights.y * g_tSourceLightmap2.Sample( g_sSourceClamp, uv ).rgb
-			+ weights.z * g_tSourceLightmap3.Sample( g_sSourceClamp, uv ).rgb;
+		irradiance = weights.x * SourceLightmapSample( g_tSourceLightmap1, g_tSourceLightmapHdr1, uv )
+			+ weights.y * SourceLightmapSample( g_tSourceLightmap2, g_tSourceLightmapHdr2, uv )
+			+ weights.z * SourceLightmapSample( g_tSourceLightmap3, g_tSourceLightmapHdr3, uv );
 		if ( !ssbump )
 			irradiance /= max( dot( weights, float3( 1, 1, 1 ) ), 1e-20 );
 	}
 	else
-		irradiance = g_tSourceLightmap.Sample( g_sSourceClamp, uv ).rgb;
-	#if S_SOURCE_LIGHTMAP_HDR
+		irradiance = SourceLightmapSample( g_tSourceLightmap, g_tSourceLightmapHdr, uv );
+	if ( g_nSourceLightmap == 2 )
 		irradiance *= S_SOURCE_WORLD_TWO_TEXTURE ? 32 : 16;
-	#else
+	else
 		irradiance *= S_SOURCE_WORLD_TWO_TEXTURE ? 2 : 4.594793796539307;
-	#endif
 	return irradiance * max( 0, g_flSourceLightmapScale );
 }
 
@@ -377,18 +362,19 @@ float4 g_vSourceWaterFogPlane < Attribute( "SourceWaterFogPlane" ); >;
 
 float4 SourceGenericPs( PixelInput i ) : SV_Target0
 {
-	#if S_MODE_DEPTH && !S_ALPHA_TEST && !S_TRANSLUCENT && !S_SOURCE_CLOAK
-		if ( !DepthNormals::WantsDepthNormals() )
+	bool alphaTest = g_flSourceAlphaTestReference >= 0;
+	#if S_MODE_DEPTH && !S_TRANSLUCENT && !S_SOURCE_CLOAK
+		if ( !alphaTest && !DepthNormals::WantsDepthNormals() )
 			return float4( 0, 0, 0, 1 );
 	#endif
 	float2 uv = i.vTextureCoords.xy;
 	float2 baseUv = SourceUv( uv, g_vSourceBaseTransformU, g_vSourceBaseTransformV, g_vSourceBaseScroll, g_vSourceBaseProxyU, g_vSourceBaseProxyV );
 	float2 normalUv = SourceUv( uv, g_vSourceNormalTransformU, g_vSourceNormalTransformV, g_vSourceNormalScroll, g_vSourceNormalProxyU, g_vSourceNormalProxyV );
-	#if S_SOURCE_FRAMEBUFFER
-		float4 baseColor = float4( g_tSourceScene.Sample( g_sSourceClamp, saturate( baseUv ) * g_vFrameBufferCopyInvSizeAndUvScale.zw ).rgb, 1 );
-	#else
-		float4 baseColor = SourceSurfaceSample( g_tColor, g_sColor, baseUv, i );
-	#endif
+	float4 baseColor;
+	if ( g_bSourceFramebuffer )
+		baseColor = float4( g_tSourceScene.Sample( g_sSourceClamp, saturate( baseUv ) * g_vFrameBufferCopyInvSizeAndUvScale.zw ).rgb, 1 );
+	else
+		baseColor = SourceSurfaceSample( g_tColor, g_sColor, baseUv, i );
 	#if S_SOURCE_MONITOR
 	{
 		float2 secondUv = SourceUv( uv, g_vSourceTexture2TransformU, g_vSourceTexture2TransformV, g_vSourceTexture2Scroll, g_vSourceTexture2ProxyU, g_vSourceTexture2ProxyV );
@@ -460,7 +446,7 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 		detail.rgb *= g_vSourceDetailTint;
 		lightmapDetail = detail.rgb;
 		float detailAmount = saturate( SourceProxyScalar( g_flSourceDetailBlendFactor, g_flSourceDetailBlendProxy ) );
-		SourceDetail( color, detail, normal, detailEmission, detailAmount, g_nSourceDetailMode, S_SOURCE_LIGHTMAP != 0 );
+		SourceDetail( color, detail, normal, detailEmission, detailAmount, g_nSourceDetailMode, g_nSourceLightmap != 0 );
 	}
 	#if S_SOURCE_WORLD_TWO_TEXTURE || S_SOURCE_TRANSITION
 		color.rgb *= SourceProxyVector( g_vSourceColorTint, g_vSourceColorTintProxy );
@@ -480,35 +466,20 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 	detailEmission *= tint;
 	float opacity = saturate( color.a * i.flSourceAlpha * i.vVertexColor.a
 		* lerp( 1, i.vSourceColor.a, saturate( g_flSourceVertexAlpha ) ) );
-	#if S_ALPHA_TEST
-		#if !S_TRANSLUCENT
-			#if S_SOURCE_TEXTURE_ANIMATION
-				float2 alphaTextureSize = float2( TextureDimensions2DArrayS( g_tColor, 0 ) );
-			#else
-				float2 alphaTextureSize = float2( TextureDimensions2DS( g_tColor, 0 ) );
-			#endif
-			opacity = AdjustOpacityForAlphaToCoverage( opacity, g_flSourceAlphaTestReference, 1, baseUv, alphaTextureSize );
-		#else
-			clip( opacity - g_flSourceAlphaTestReference );
-		#endif
-	#endif
-	#if !S_TRANSLUCENT && !S_ALPHA_TEST
-		opacity = 1;
-	#endif
-	#if S_MODE_DEPTH && S_TRANSLUCENT
-		#if S_ADDITIVE_BLEND
-			clip( -1 );
-		#elif !S_ALPHA_TEST
-			clip( opacity - 0.5 );
-		#endif
+	// Use the same coverage in depth and color passes, including multisampled views.
+	if ( alphaTest )
+		clip( opacity - g_flSourceAlphaTestReference );
+	#if !S_TRANSLUCENT
+		else opacity = 1;
+	#elif S_MODE_DEPTH
+		if ( g_bSourceAdditive ) clip( -1 );
+		if ( !alphaTest ) clip( opacity - 0.5 );
 	#endif
 
 	float3 geometricNormalWs = normalize( i.vNormalWs );
 	float3 normalWs = Vec3TsToWsNormalized( normal, geometricNormalWs, normalize( i.vTangentUWs ), normalize( i.vTangentVWs ) );
-	#if S_RENDER_BACKFACES
-		normalWs *= i.face ? 1 : -1;
-		geometricNormalWs *= i.face ? 1 : -1;
-	#endif
+	normalWs *= i.face ? 1 : -1;
+	geometricNormalWs *= i.face ? 1 : -1;
 	{
 		Material material = Material::Init( i.vPositionWithOffsetWs, i.vPositionSs );
 		material.Albedo = color.rgb;
@@ -593,42 +564,33 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 		normalWs = material.Normal;
 		facing = saturate( dot( normalWs, view ) );
 		CombinerInput combiner = ShadingModelStandard::MaterialToCombinerInput( material );
-		#if !S_SOURCE_UNLIT
+		if ( !g_bSourceUnlit )
 		{
-			#if S_SOURCE_LIGHTMAP
+			if ( g_nSourceLightmap != 0 || g_nSourcePropLighting != 0 )
+			{
 				SourceBakedDynamicLighting( lighting, combiner );
 				#if !S_TRANSLUCENT
 					lighting.flDynamicAmbientOcclusion = ScreenSpaceAmbientOcclusion::Sample( combiner.vPositionSs );
 				#endif
-				lighting.vIndirectDiffuse = SourceBakedLighting( i.vTextureCoords.zw, lightmapNormal, lightmapSsBump, lightmapDetail );
-				lighting.flBakedAmbientOcclusion = 1;
-			#else
-				if ( S_SOURCE_PROP_LIGHTING || g_nSourcePropLighting != 0 )
-				{
-					#if !S_SOURCE_PROP_LIGHTING
-						CalculateIndirectLighting( lighting, combiner );
-					#endif
-					SourceBakedDynamicLighting( lighting, combiner );
-					#if S_SOURCE_PROP_LIGHTING && !S_TRANSLUCENT
-						lighting.flDynamicAmbientOcclusion = ScreenSpaceAmbientOcclusion::Sample( combiner.vPositionSs );
-					#endif
+				if ( g_nSourceLightmap != 0 )
+					lighting.vIndirectDiffuse = SourceBakedLighting( i.vTextureCoords.zw, lightmapNormal, lightmapSsBump, lightmapDetail );
+				else
 					lighting.vIndirectDiffuse = g_nSourcePropLighting == 2
 						? pow( max( 2 * g_tSourcePropLightmap.Sample( g_sSourcePropLightmap, baseUv ).rgb, 0 ), 2.2 )
 						: g_nSourcePropLighting == 3
 							? SourcePropLighting( material.WorldPosition, normalWs )
 							: i.vSourcePropLighting;
-					lighting.flBakedAmbientOcclusion = 1;
-				}
-				else
-				{
-					ComputeDirectLighting( lighting, combiner );
-					CalculateIndirectLighting( lighting, combiner );
-				}
-			#endif
+				lighting.flBakedAmbientOcclusion = 1;
+			}
+			else
+			{
+				ComputeDirectLighting( lighting, combiner );
+				CalculateIndirectLighting( lighting, combiner );
+			}
 			if ( g_nSourcePropLighting == 2 )
 				lighting.vDiffuse = 0;
 			if ( g_flSourceBakedSunShadows && g_DirectionalLightCascadeCount > 0
-				&& ( S_SOURCE_LIGHTMAP != 0 || g_nSourcePropLighting != 0 ) )
+				&& ( g_nSourceLightmap != 0 || g_nSourcePropLighting != 0 ) )
 			{
 				float visibility = DirectionalLightShadow::GetVisibility( material.WorldPosition,
 					ComputeShadowReceiverNormal( material.WorldPosition ), combiner.vPositionSs );
@@ -660,9 +622,8 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 			lighting.vDiffuse *= max( 0, g_flSourceDirectLightScale );
 			lighting.vSpecular *= max( 0, g_flSourceDirectLightScale );
 		}
-		#else
+		else
 			lighting.vDiffuse = 1;
-		#endif
 
 		if ( g_flSourceEnvMap > 0 )
 		{
@@ -717,23 +678,20 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 				lighting.vIndirectSpecular = reflection;
 		}
 
-		#if !S_SOURCE_UNLIT
+		if ( !g_bSourceUnlit )
+		{
 			float3 diffuseAO = CalculateDiffuseAmbientOcclusion( combiner, lighting );
 			lighting.vIndirectDiffuse *= diffuseAO;
 			lighting.vDiffuse *= lerp( float3( 1, 1, 1 ), diffuseAO, combiner.flAmbientOcclusionDirectDiffuse );
 			float3 specularAO = CalculateSpecularAmbientOcclusion( combiner, lighting );
 			lighting.vIndirectSpecular *= specularAO;
 			lighting.vSpecular *= lerp( float3( 1, 1, 1 ), specularAO, combiner.flAmbientOcclusionDirectSpecular );
-		#endif
+		}
 		#if S_SOURCE_MODEL_LIGHTING
 			SourceModelLighting( lighting, facing, normalWs.z, exponentTexel.a );
 		#endif
 		float3 result = lighting.vDiffuse * combiner.vDiffuseColor
-			#if S_SOURCE_LIGHTMAP
-				+ lighting.vIndirectDiffuse * material.Albedo
-			#else
-				+ lighting.vIndirectDiffuse * (g_nSourcePropLighting != 0 ? material.Albedo : combiner.vDiffuseColor)
-			#endif
+			+ lighting.vIndirectDiffuse * (g_nSourceLightmap != 0 || g_nSourcePropLighting != 0 ? material.Albedo : combiner.vDiffuseColor)
 			+ lighting.vSpecular + lighting.vIndirectSpecular + combiner.vEmissive;
 		float4 output = float4( max( result, float3( 0, 0, 0 ) ), opacity );
 		if ( DepthNormals::WantsDepthNormals() )
@@ -744,11 +702,10 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 			return ShadingModelStandard::DoToolsVis( output, material, lighting );
 		if ( g_bFogEnabled )
 		{
-			#if S_ADDITIVE_BLEND
+			if ( g_bSourceAdditive )
 				output.rgb *= Fog::Transmittance( material.WorldPosition, i.vPositionSs.xy );
-			#else
+			else
 				output.rgb = Fog::Apply( material.WorldPosition, i.vPositionSs.xy, output.rgb );
-			#endif
 		}
 		if ( g_vSourceWaterFog.w > 0 )
 		{
@@ -758,8 +715,8 @@ float4 SourceGenericPs( PixelInput i ) : SV_Target0
 			float fraction = eyeToReceiver > 0 ? saturate( belowSurface / eyeToReceiver ) : 0;
 			float fog = saturate( fraction * viewDepth * g_vSourceWaterFog.w );
 			output.rgb = lerp( output.rgb, g_vSourceWaterFog.rgb, fog );
-			#if !S_TRANSLUCENT && !S_ALPHA_TEST && !S_ADDITIVE_BLEND
-				output.a = fog;
+			#if !S_TRANSLUCENT
+				if ( !alphaTest && !g_bSourceAdditive ) output.a = fog;
 			#endif
 		}
 		#if S_SOURCE_CLOAK

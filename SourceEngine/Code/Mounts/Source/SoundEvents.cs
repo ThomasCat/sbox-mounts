@@ -14,8 +14,22 @@ public abstract partial class SourceGameMount
 
 	private protected virtual IEnumerable<string> AdditionalSoundScripts => [];
 
+	internal SoundMix SoundMix => index.SoundMix;
+
 	private void MountSoundEvents( MountContext context, FileIndex files )
 	{
+		if ( files.Files.TryGetValue( "scripts/soundmixers.txt", out var mixer ) )
+		{
+			try
+			{
+				files.SoundMix = new SoundMix( mixer.ReadText() );
+			}
+			catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )
+			{
+				Log.Trace( $"{Title}: sound mixer was not imported: {e.Message}" );
+			}
+		}
+
 		const string manifest = "scripts/game_sounds_manifest.txt";
 		if ( !files.Files.ContainsKey( manifest ) ) return;
 		var names = new HashSet<string>( StringComparer.OrdinalIgnoreCase );

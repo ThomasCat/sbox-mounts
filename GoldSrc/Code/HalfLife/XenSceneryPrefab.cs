@@ -6,7 +6,7 @@ internal sealed class XenSceneryPrefab( string title, string modelPath, Vector3 
 {
 	PrefabFile _prefab;
 
-	internal static void Register( MountContext context, Dictionary<string, string> models )
+	internal static void Register( MountContext context, GameplayModels models )
 	{
 		(string Name, string Title, string Model, float Width, float Height, float Bottom)[] plants =
 		[
@@ -18,7 +18,7 @@ internal sealed class XenSceneryPrefab( string title, string modelPath, Vector3 
 		];
 		foreach ( var (name, label, model, width, height, floor) in plants )
 		{
-			if ( models.TryGetValue( $"models/{model}.mdl", out var path ) )
+			if ( models.Find( $"models/{model}.mdl" ) is { } path )
 				context.Add( ResourceType.PrefabFile, $"entities/scenery/{name}.prefab",
 					new XenSceneryPrefab( label, path, new Vector3( width, width, height ), floor, name == "xen_tree" ) );
 		}

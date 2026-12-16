@@ -10,11 +10,11 @@ public abstract partial class GameMount
 
 	static bool CopyBitmapMotion( Material source, Material material, MotionInput input = MotionInput.Diffuse )
 	{
-		int motion = source.GetFeature( "F_UE2_UV_MOTION" );
-		if ( motion == 0 || source.GetFeature( "F_UE2_COMBINER" ) != 0 || source.GetFeature( "F_UE2_ANIMATED" ) != 0 || source.GetFeature( "F_UE2_ADDRESS" ) != 0 ) return false;
+		int motion = (int)source.GetVector4( "g_nUVMotion" ).x;
+		if ( motion == 0 || Combiner( source ) != 0 || AnimatedLayer( source ) != 0 || source.Attributes.GetBool( "UE2Clamped" ) ) return false;
 		if ( input == MotionInput.SecondRotation )
 		{
-			if ( motion != 1 || material.GetFeature( "F_UE2_UV_MOTION" ) != 1 ) return false;
+			if ( motion != 1 || material.GetVector4( "g_nUVMotion" ).x != 1 ) return false;
 			material.Set( "g_bSecondRotation", true );
 			material.Set( "g_vSecondRotation", source.GetVector4( "g_vUVRotation" ) );
 			material.Set( "g_vSecondPivot", source.GetVector4( "g_vUVPivot" ) );
@@ -22,7 +22,7 @@ public abstract partial class GameMount
 			material.Set( "g_vSecondScroll", source.GetVector4( "g_vMotionInputScroll" ) );
 			return true;
 		}
-		material.SetFeature( "F_UE2_UV_MOTION", motion );
+		material.Set( "g_nUVMotion", motion );
 		material.Set( "g_vMotionInput", source.GetVector4( "g_vMotionInput" ) );
 		material.Set( "g_vMotionInputScroll", source.GetVector4( "g_vMotionInputScroll" ) );
 		if ( motion == 1 )
@@ -72,7 +72,7 @@ public abstract partial class GameMount
 				if ( uv.Mode.x > 2 || uv.Mode.y > 2 ) return null;
 				var material = Create( uv.Material, out var size );
 				if ( material is null ) return null;
-				material.SetFeature( "F_UE2_UV_MOTION", 2 );
+				material.Set( "g_nUVMotion", 2 );
 				material.Set( "g_vWaveRatePhase", new Vector4( uv.Rate.x, uv.Rate.y, uv.Phase.x, uv.Phase.y ) );
 				material.Set( "g_vWaveAmplitudeMode", new Vector4( uv.Amplitude.x, uv.Amplitude.y, uv.Mode.x, uv.Mode.y ) );
 				material.Set( "g_vWavePivot", uv.PivotTexels / size );
@@ -94,7 +94,7 @@ public abstract partial class GameMount
 			}
 			var rotated = Create( rotation.Material, out var dimensions );
 			if ( rotated is null ) return null;
-			rotated.SetFeature( "F_UE2_UV_MOTION", 1 );
+			rotated.Set( "g_nUVMotion", 1 );
 			rotated.Set( "g_vUVPivot", rotation.PivotTexels / dimensions );
 			rotated.Set( "g_vUVRotation", angles );
 			return rotated;

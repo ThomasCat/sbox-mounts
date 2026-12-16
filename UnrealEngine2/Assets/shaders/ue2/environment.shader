@@ -3,20 +3,14 @@
 Mode( Forward );
 Mode( Depth, S_MODE_DEPTH );
 
-#include "sbox/features.slangh"
+Feature( F_RENDER_BACKFACES, 0..1, "Rendering" );
 Feature( F_TRANSLUCENT, 0..1, "Blending" );
 Feature( F_UE2_BLEND, 0..7( 0="Overwrite", 1="Modulate", 2="Alpha", 3="Alpha Modulate", 4="Translucent", 5="Darken", 6="Brighten", 7="Invisible" ), "Blending" );
 Feature( F_UE2_WRITE_DEPTH, 0..1, "Depth" );
-Feature( F_UE2_ENV_MODE, 0..6( 0="Environment only", 1="Specular", 2="Diffuse alpha specular", 3="Masked specular", 4="Texture combiner", 5="Masked texture combiner", 6="Combiner specular" ), "Environment Map" );
-Feature( F_UE2_OPACITY, 0..1, "Material Inputs" );
-Feature( F_UE2_UV_MOTION, 0..2( 0="Off", 1="Rotate", 2="Oscillate" ), "Material Inputs" );
-Feature( F_UE2_DIFFUSE_INPUT, 0..3( 0="Bitmap", 1="Animation", 2="Two layers", 3="Masked overlay" ), "Material Inputs" );
-Feature( F_UE2_DETAIL, 0..1, "Material Inputs" );
 Feature( F_UE2_CUBE, 0..1, "Environment Map" );
 
-StaticCombo( S_UE2_OPACITY, F_UE2_OPACITY, Sys( ALL ) );
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
-StaticCombo( S_UE2_DIFFUSE_INPUT, F_UE2_DIFFUSE_INPUT, Sys( ALL ) );
+int g_nDiffuseInput < Default( 0 ); >;
 #define MATERIAL_CONTROLLED_BACKFACES 1
 #define S_ALPHA_TEST 0
 #define S_UV2_DEFAULT_FOR_AO 0
@@ -28,24 +22,16 @@ StaticCombo( S_UE2_DIFFUSE_INPUT, F_UE2_DIFFUSE_INPUT, Sys( ALL ) );
 
 struct VS_INPUT {
 	#include "sbox/standard_vertex_input.slangh"
-	#if S_UE2_DIFFUSE_INPUT >= 2
-		float4 vMeshColor : COLOR0 < Semantic( Color ); >;
-	#endif
+	float4 vMeshColor : COLOR0 < Semantic( Color ); >;
 };
 struct PS_INPUT {
 	float2 vIlluminationUV : TEXCOORD19;
 	#include "sbox/standard_pixel_input.slangh"
-	#if S_UE2_OPACITY
-		float2 vOpacityUV : TEXCOORD16;
-	#endif
+	float2 vOpacityUV : TEXCOORD16;
 	float3 vReflection : TEXCOORD15;
-	#if S_UE2_DIFFUSE_INPUT == 3
-		float2 vOverlayUV : TEXCOORD20;
-	#endif
+	float2 vOverlayUV : TEXCOORD20;
 	float2 vMaskUV : TEXCOORD18;
-	#if S_UE2_DIFFUSE_INPUT >= 2
-		float vMaskAlpha : TEXCOORD17;
-	#endif
+	float vMaskAlpha : TEXCOORD17;
 };
 
 #if ( PROGRAM == VFX_PROGRAM_VS )
@@ -63,25 +49,15 @@ bool g_bCameraSpace < Default( 1 ); >;
 	float2 opacityUV;
 	float2 uv = i.vTexCoord;
 	MaterialUVs( uv, i.vTexCoord, opacityUV );
-	#if S_UE2_UV_MOTION
-		float2 lightUV = i.vTexCoord;
-		if ( g_bMoveIllumination ) i.vTexCoord = uv;
-	#endif
-	#if S_UE2_DIFFUSE_INPUT == 3
-		float2 overlayUV = i.vTexCoord;
-		i.vTexCoord = uv;
-	#endif
+	float2 lightUV = i.vTexCoord;
+	if ( g_bMoveIllumination ) i.vTexCoord = uv;
+	float2 overlayUV = i.vTexCoord;
+	if ( g_nDiffuseInput == 3 ) i.vTexCoord = uv;
 	PS_INPUT o = VS_SharedStandardProcessing( i );
-	#if S_UE2_DIFFUSE_INPUT == 3
-		o.vOverlayUV = overlayUV;
-	#endif
+	o.vOverlayUV = overlayUV;
 	o.vIlluminationUV = o.vTextureCoords.xy;
-	#if S_UE2_UV_MOTION
-		if ( g_bMoveIllumination ) o.vIlluminationUV = lightUV;
-	#endif
-	#if S_UE2_OPACITY
-		o.vOpacityUV = OpacityUV( opacityUV );
-	#endif
+	if ( g_bMoveIllumination ) o.vIlluminationUV = lightUV;
+	o.vOpacityUV = OpacityUV( opacityUV );
 	o.vMaskUV = g_bUseDiffuseMaskUV ? o.vTextureCoords.xy : uv;
 	if ( g_bBitmapCoordinates )
 	{
@@ -101,27 +77,21 @@ bool g_bCameraSpace < Default( 1 ); >;
 			o.vReflection = direction * float3( 1, -1, 1 );
 		}
 	}
-	#if S_UE2_DIFFUSE_INPUT >= 2
-		o.vMaskAlpha = i.vMeshColor.a;
-	#endif
+	o.vMaskAlpha = i.vMeshColor.a;
 	return VS_CommonProcessing_Post( o );
 }
 
 #endif // VS
 
 #if ( PROGRAM == VFX_PROGRAM_PS )
-StaticCombo( S_UE2_ENV_MODE, F_UE2_ENV_MODE, Sys( ALL ) );
+int g_nEnvironmentMode < Default( 0 ); >;
 #include "blendstate.slangh"
 #define COLOR_SAMPLER_DEFINED
 Texture2D g_tColor < Channel( RGBA, Box( TextureColor ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
 #include "sbox/standard_pixel_processing.slangh"
-#if S_UE2_DIFFUSE_INPUT == 1
-	#include "frames.slangh"
-#endif
-StaticCombo( S_UE2_DETAIL, F_UE2_DETAIL, Sys( ALL ) );
-#if S_UE2_DETAIL
-	#include "detail.slangh"
-#endif
+#include "frames.slangh"
+#include "detail.slangh"
+bool g_bUseDetail < Default( 0 ); >;
 #include "opacity.slangh"
 StaticCombo( S_UE2_CUBE, F_UE2_CUBE, Sys( ALL ) );
 #if S_UE2_CUBE
@@ -132,116 +102,83 @@ StaticCombo( S_UE2_CUBE, F_UE2_CUBE, Sys( ALL ) );
 	CreateInputTexture2D( Environment, Srgb, 8, "", "_env", "Environment Map", Default4( 1, 1, 1, 1 ) );
 	Texture2D g_tEnvironment < Channel( RGBA, Box( Environment ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
 #endif
-#if S_UE2_ENV_MODE >= 5 || S_UE2_DIFFUSE_INPUT == 3
-	#include "layer_mask.slangh"
-#endif
+#include "layer_mask.slangh"
 #include "combine_stage.slangh"
+#include "combiner.slangh"
 #include "lightmap.slangh"
-#if S_UE2_ENV_MODE >= 1 && S_UE2_ENV_MODE <= 3
-	#include "illumination.slangh"
-	float3 g_vEnvironmentTint < Default3( 1, 1, 1 ); >;
-	bool g_bVertexSpecular < Default( 0 ); >;
-#endif
-#if S_UE2_DIFFUSE_INPUT >= 2 && S_UE2_ENV_MODE < 4
-	#if S_UE2_DIFFUSE_INPUT == 3
-		#define S_UE2_COMBINER 7
-	#else
-		#define S_UE2_COMBINER 1
-	#endif
-	#include "combiner.slangh"
-#elif S_UE2_ENV_MODE >= 4
-	bool g_bReflectSecond < Default( 0 ); >;
-	float g_flColorOperation < Default( 0 ); >;
-	float g_flAlphaOperation < Default( 0 ); >;
-	float g_flModulate < Default( 1 ); >;
-	float g_flMaskSource < Default( 0 ); >;
-	bool g_bInvertMask < Default( 0 ); >;
-#endif
-#if S_UE2_ENV_MODE == 6
-	CreateInputTexture2D( BaseColor, Srgb, 8, "", "_base", "Diffuse", Default4( 1, 1, 1, 1 ) );
-	Texture2D g_tBaseColor < Channel( RGBA, Box( BaseColor ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
-#endif
-#if S_UE2_ENV_MODE == 3 || S_UE2_ENV_MODE == 6
-	CreateInputTexture2D( SpecularityMask, Linear, 8, "", "_specmask", "Specular", Default4( 1, 1, 1, 1 ) );
-	Texture2D g_tSpecularityMask < Channel( RGBA, Box( SpecularityMask ), Linear ); OutputFormat( BC7 ); SrgbRead( false ); >;
-#endif
+#include "illumination.slangh"
+float3 g_vEnvironmentTint < Default3( 1, 1, 1 ); >;
+bool g_bVertexSpecular < Default( 0 ); >;
+bool g_bReflectSecond < Default( 0 ); >;
+CreateInputTexture2D( BaseColor, Srgb, 8, "", "_base", "Diffuse", Default4( 1, 1, 1, 1 ) );
+Texture2D g_tBaseColor < Channel( RGBA, Box( BaseColor ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
+CreateInputTexture2D( SpecularityMask, Linear, 8, "", "_specmask", "Specular", Default4( 1, 1, 1, 1 ) );
+Texture2D g_tSpecularityMask < Channel( RGBA, Box( SpecularityMask ), Linear ); OutputFormat( BC7 ); SrgbRead( false ); >;
 float g_flAlphaRef < Default( -1.0 ); >;
 
 [shader( "pixel" )] PS_OUTPUT MainPs( PS_INPUT i )
 {
+	int mode = g_nEnvironmentMode;
+	bool specular = mode >= 1 && mode <= 3;
 	#if S_UE2_CUBE
 		float4 env = g_tEnvironmentCube.Sample( g_sCube, i.vReflection );
 	#else
-		#if S_UE2_ENV_MODE >= 1 && S_UE2_ENV_MODE <= 3
-			float4 env = g_bVertexSpecular ? i.vVertexColor : Tex2DS( g_tEnvironment, g_sAniso, i.vReflection.xy );
-		#else
-			float4 env = Tex2DS( g_tEnvironment, g_sAniso, i.vReflection.xy );
-		#endif
+		float4 env = specular && g_bVertexSpecular ? i.vVertexColor : Tex2DS( g_tEnvironment, g_sAniso, i.vReflection.xy );
 	#endif
-	#if S_UE2_ENV_MODE >= 1 && S_UE2_ENV_MODE <= 3
-		if ( any( g_vEnvironmentTint != 1 ) )
-			env.rgb = SrgbGammaToLinear( saturate( SrgbLinearToGamma( env.rgb ) * g_vEnvironmentTint ) );
-	#endif
+	if ( specular && any( g_vEnvironmentTint != 1 ) )
+		env.rgb = SrgbGammaToLinear( saturate( SrgbLinearToGamma( env.rgb ) * g_vEnvironmentTint ) );
 	FinalCombinerInput_t surface = PS_CommonProcessing( i );
 	#if S_TRANSLUCENT
 		surface.flOpacity *= g_flOpacityScale;
 	#endif
-	#if S_UE2_ENV_MODE
-		#if S_UE2_DIFFUSE_INPUT == 1
-			float4 diffuse = SampleFrame( g_sAniso, i.vTextureCoords.xy );
-		#elif S_UE2_DIFFUSE_INPUT == 3 && S_UE2_ENV_MODE < 4
-			float4 diffuse = CombineLayers( i.vTextureCoords.xy, i.vOverlayUV, i.vMaskAlpha.xxxx );
-		#elif S_UE2_DIFFUSE_INPUT == 2 && S_UE2_ENV_MODE < 4
-			float4 diffuse = CombineLayers( i.vTextureCoords.xy, i.vTextureCoords.xy, i.vMaskAlpha.xxxx );
-		#else
-			float4 diffuse = Tex2DS( g_tColor, g_sAniso, i.vTextureCoords.xy );
-		#endif
-		#if S_UE2_DETAIL && S_UE2_ENV_MODE != 6
-			diffuse = ApplyDetail( diffuse, i.vTextureCoords.xy );
-		#endif
-		#if S_UE2_ENV_MODE >= 4
+	if ( mode != 0 )
+	{
+		float4 diffuse;
+		if ( g_nDiffuseInput == 1 )
+			diffuse = SampleFrame( g_sAniso, i.vTextureCoords.xy );
+		else if ( g_nDiffuseInput >= 2 && specular )
+		{
+			bool overlay = g_nDiffuseInput == 3;
+			float2 secondUV = overlay ? i.vOverlayUV : i.vTextureCoords.xy;
+			diffuse = CombineLayers( i.vTextureCoords.xy, secondUV, i.vMaskAlpha.xxxx, overlay ? 7 : 1 );
+		}
+		else
+			diffuse = Tex2DS( g_tColor, g_sAniso, i.vTextureCoords.xy );
+		if ( mode != 6 && g_bUseDetail ) diffuse = ApplyDetail( diffuse, i.vTextureCoords.xy );
+
+		if ( mode >= 4 )
+		{
 			diffuse.rgb = SrgbLinearToGamma( diffuse.rgb );
 			env.rgb = SrgbLinearToGamma( env.rgb );
 			float4 a = g_bReflectSecond ? diffuse : env;
 			float4 b = g_bReflectSecond ? env : diffuse;
 			float mask = g_flMaskSource == 1 ? b.a : a.a;
-			#if S_UE2_ENV_MODE == 5
+			if ( mode == 5 || (mode == 6 && g_flColorOperation == 5 && g_flMaskSource == 3) )
 				mask = LayerMask( i.vMaskUV );
-			#elif S_UE2_ENV_MODE == 6
-				// Only the RGB result contributes to specular lighting.
-				if ( g_flColorOperation == 5 && g_flMaskSource == 3 )
-					mask = LayerMask( i.vMaskUV );
-			#endif
 			diffuse = CombineStage( a, b, g_bInvertMask ? 1 - mask : mask, g_flColorOperation, g_flAlphaOperation, g_flModulate );
 			diffuse.rgb = SrgbGammaToLinear( diffuse.rgb );
-			#if S_UE2_ENV_MODE == 6
+			if ( mode == 6 )
+			{
 				env.rgb = diffuse.rgb * Tex2DS( g_tSpecularityMask, g_sAniso, i.vMaskUV ).a;
 				diffuse = Tex2DS( g_tBaseColor, g_sAniso, i.vMaskUV );
-				#if S_UE2_DETAIL
-					diffuse = ApplyDetail( diffuse, i.vMaskUV );
-				#endif
-			#endif
-		#elif S_UE2_ENV_MODE == 2
+				if ( g_bUseDetail ) diffuse = ApplyDetail( diffuse, i.vMaskUV );
+			}
+		}
+		else if ( mode == 2 )
 			env.rgb *= diffuse.a;
-		#elif S_UE2_ENV_MODE == 3
+		else if ( mode == 3 )
 			env.rgb *= Tex2DS( g_tSpecularityMask, g_sAniso, i.vMaskUV ).a;
-		#endif
+
 		surface = CalculateDiffuseAndSpecularFromAlbedoAndMetalness( surface, diffuse.rgb * i.vVertexColor.rgb, 0 );
-		#if S_UE2_ENV_MODE < 4
-			surface.vEmissive = env.rgb;
-			ApplyIllumination( surface, diffuse, i.vIlluminationUV, i.vTextureCoords.xy );
-		#elif S_UE2_ENV_MODE == 6
-			surface.vEmissive = env.rgb;
-		#endif
-		#if S_UE2_OPACITY
-			surface.flOpacity *= SampleOpacity( i.vOpacityUV );
-		#else
-			surface.flOpacity *= diffuse.a;
-		#endif
+		if ( specular || mode == 6 ) surface.vEmissive = env.rgb;
+		if ( specular ) ApplyIllumination( surface, diffuse, i.vIlluminationUV, i.vTextureCoords.xy );
+		surface.flOpacity *= SampleOpacity( i.vOpacityUV, diffuse.a );
 		if ( surface.flOpacity <= g_flAlphaRef ) discard;
-	#else
+	}
+	else
+	{
 		surface = CalculateDiffuseAndSpecularFromAlbedoAndMetalness( surface, env.rgb * i.vVertexColor.rgb, 0 );
-	#endif
+	}
 	#if !S_MODE_DEPTH
 		ApplyBspLightmap( surface, i.vTextureCoords.zw );
 	#endif

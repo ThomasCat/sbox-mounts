@@ -40,7 +40,7 @@ internal sealed class WeaponPickupAttribute( string model, string ammo, int limi
 public abstract partial class StudioWeapon : BaseCombatWeapon
 {
 	internal GameMount ContentMount => Sandbox.Mounting.Directory.Get( Definition.Mount ) as GameMount;
-	string PickupPath => $"mount://{Definition.Mount}/{Definition.PrefabPath}";
+	string PickupPath => GameObject.PrefabInstanceSource ?? $"mount://{Definition.Mount}/{Definition.PrefabPath}";
 	WeaponPickupAttribute _definition;
 	internal WeaponPickupAttribute Definition => _definition ??= Game.TypeLibrary.GetType( GetType() ).GetAttribute<WeaponPickupAttribute>();
 	internal virtual string DeploySequence => "draw";
@@ -220,11 +220,11 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 		return true;
 	}
 
-	internal void SetupPickup()
+	internal void SetupPickup( string title )
 	{
 		PreferredSlot = (int)Definition.Bucket;
 		SlotOrder = Definition.Order;
-		DisplayName = Game.TypeLibrary.GetType( GetType() ).Title;
+		DisplayName = title;
 		UsesAmmo = UsesClips = true;
 		BindAmmoTypes();
 		Configure();
@@ -312,7 +312,8 @@ public abstract partial class StudioWeapon : BaseCombatWeapon
 	GameObject MakeModel( string relativePath, GameObject parent, bool firstPerson )
 	{
 		if ( ContentMount is not { } mount ) return null;
-		var candidates = mount.GameDirs.Select( dir => $"{dir}/{relativePath}" ).Append( mount.FindMountPath( relativePath ) );
+		var dirs = mount.GetByPath( PickupPath ) is WeaponPickupLoader { Original: true } ? mount.GameDirs.Reverse() : mount.GameDirs;
+		var candidates = dirs.Select( dir => $"{dir}/{relativePath}" ).Append( mount.FindMountPath( relativePath ) );
 		foreach ( var candidate in candidates.OfType<string>().Distinct( System.StringComparer.OrdinalIgnoreCase ) )
 		{
 			var path = $"mount://{Definition.Mount}/{candidate}.vmdl";

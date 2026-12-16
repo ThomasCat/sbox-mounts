@@ -234,8 +234,13 @@ public static class NpcVoice
 			return null;
 
 		var (name, lines) = Game.Random.FromArray( choices );
-		return new Utterance( name, [$"mount://{mount}/{Game.Random.FromArray( lines ).Wave}.vsnd"], [1], [1], null );
+		var wave = Game.Random.FromArray( lines ).Wave;
+		return new Utterance( name, [$"mount://{mount}/{wave}.vsnd"], [1], [VoiceGain( mount, wave )], null );
 	}
+
+	// Direct voice waves have no SoundEvent to supply their mix. They use SNDLVL_TALKING.
+	static float VoiceGain( string mount, string wave ) =>
+		(Sandbox.Mounting.Directory.Get( mount ) as SourceGameMount)?.SoundMix?.Gain( [wave], 80, "CHAN_VOICE" ) ?? 1;
 
 	static bool IsFemale( string mount, string model ) => (Sandbox.Mounting.Directory.Get( mount ) as SourceGameMount)?.IsFemaleActor( model ) == true;
 
@@ -288,10 +293,18 @@ public static class NpcVoice
 
 		var words = alternatives[Game.Random.Int( 0, alternatives.Count - 1 )];
 		var speaker = npc.GameObject.Id.GetHashCode() & int.MaxValue;
-		var waves = words.Select( x => $"mount://{mount}/{(x.Speaker ? x.Waves[speaker % x.Waves.Length] : Game.Random.FromArray( x.Waves ))}.vsnd" ).ToArray();
 		var pitch = voice is null ? 1 : voice.Pitch.Min + (voice.Pitch.Max - voice.Pitch.Min) * (speaker % 101) / 100f;
-		var volume = voice?.Volume.GetValue() ?? 1;
-		return new Utterance( group, waves, words.Select( x => x.Pitch * pitch ).ToArray(), words.Select( x => x.Volume * volume ).ToArray(), voice?.ResourcePath );
+		var volume = voice?.Volume.GetValue();
+		var waves = new string[words.Length];
+		var volumes = new float[words.Length];
+		for ( var i = 0; i < words.Length; i++ )
+		{
+			var word = words[i];
+			var wave = word.Speaker ? word.Waves[speaker % word.Waves.Length] : Game.Random.FromArray( word.Waves );
+			waves[i] = $"mount://{mount}/{wave}.vsnd";
+			volumes[i] = word.Volume * (volume ?? VoiceGain( mount, wave ));
+		}
+		return new Utterance( group, waves, words.Select( x => x.Pitch * pitch ).ToArray(), volumes, voice?.ResourcePath );
 	}
 
 	/// <summary>
@@ -336,8 +349,9 @@ public static class NpcVoice
 		if ( string.IsNullOrEmpty( response.Wave ) )
 			return null;
 
-		var wave = $"mount://{mount}/{response.Wave.Replace( "$gender", gender )}.vsnd";
-		return Sandbox.Mounting.Directory.Get( mount )?.GetByPath( wave ) is not null ? new Utterance( response.Wave, [wave], [1], [1], null, response.Scene?.Replace( "$gender", gender ) ) : null;
+		var path = response.Wave.Replace( "$gender", gender );
+		var wave = $"mount://{mount}/{path}.vsnd";
+		return Sandbox.Mounting.Directory.Get( mount )?.GetByPath( wave ) is not null ? new Utterance( response.Wave, [wave], [1], [VoiceGain( mount, path )], null, response.Scene?.Replace( "$gender", gender ) ) : null;
 	}
 
 	/// <summary>The response-rule criteria available for this speaker and its surroundings.</summary>

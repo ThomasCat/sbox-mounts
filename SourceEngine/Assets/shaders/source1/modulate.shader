@@ -3,11 +3,10 @@
 #include "sbox/pass.slangh"
 
 Mode( Forward );
-#include "sbox/common_features.slangh"
+Feature( F_RENDER_BACKFACES, 0..1, "Rendering" );
 Feature( F_TRANSLUCENT, 0..1, "Transparency" );
 Feature( F_SOURCE_MOD2X, 0..1, "Source 1" );
 Feature( F_SOURCE_WRITEZ, 0..1, "Source 1" );
-Feature( F_SOURCE_ALPHA_SINE, 0..1, "Source 1" );
 Feature( F_SOURCE_PROXIES, 0..1, "Source 1" );
 Feature( F_SOURCE_TEXTURE_ANIMATION, 0..1, "Source 1" );
 
@@ -53,9 +52,6 @@ float3 g_vSourceBaseScroll < Default3( 0, 0, 1 ); >;
 #endif
 
 #if ( PROGRAM == VFX_PROGRAM_PS )
-StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-StaticCombo( S_SOURCE_MOD2X, F_SOURCE_MOD2X, Sys( ALL ) );
-StaticCombo( S_SOURCE_WRITEZ, F_SOURCE_WRITEZ, Sys( ALL ) );
 #define DEPTH_STATE_ALREADY_SET
 #define BLEND_MODE_ALREADY_SET
 #define CULL_MODE_ALREADY_SET
@@ -66,14 +62,12 @@ BoolAttribute( DoNotCastShadows, true );
 BoolAttribute( renderbackfaces, F_RENDER_BACKFACES != 0 );
 RenderState( DepthEnable, true );
 RenderState( DepthFunc, GREATER_EQUAL );
-RenderState( DepthWriteEnable, S_SOURCE_WRITEZ != 0 );
+RenderState( DepthWriteEnable, F_SOURCE_WRITEZ != 0 );
 RenderState( BlendEnable, true );
 RenderState( SrcBlend, DEST_COLOR );
-#if S_SOURCE_MOD2X
-	RenderState( DstBlend, SRC_COLOR );
-#else
-	RenderState( DstBlend, ZERO );
-#endif
+RenderState( DstBlend, F_SOURCE_MOD2X ? SRC_COLOR : ZERO );
+RenderState( CullMode, F_RENDER_BACKFACES ? NONE : BACK );
+float g_flSourceFogTarget < Default( 1 ); >;
 // Preserve destination alpha; Source's optional depth-in-alpha is not used here.
 RenderState( ColorWriteEnable0, RGB );
 
@@ -98,7 +92,7 @@ float g_flSourceTextureAlphaPresent < Default( 1 ); >;
 	{
 		float3 world = i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz;
 		float visibility = Fog::ModulationTransmittance( world, i.vPositionSs.xy );
-		result.rgb = lerp( S_SOURCE_MOD2X ? 0.5 : 1.0, result.rgb, saturate( visibility ) );
+		result.rgb = lerp( g_flSourceFogTarget, result.rgb, saturate( visibility ) );
 	}
 	return result;
 }

@@ -17,6 +17,8 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 	bool invalidArchive;
 	string folder;
 	readonly List<Model> models = [];
+	Dictionary<string, List<SoundscapeLoader.Loop>> soundscapes;
+	Dictionary<string, List<SoundscapeLoader.Loop>> Soundscapes => soundscapes ??= Host.ReadSoundscapes( local, Name );
 	PhysicsGroupDescription physics, playerClip;
 
 	string ResourcePrefix => $"source2/{Host.Ident}/{RelativePath}";
@@ -62,12 +64,13 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 			var name = string.IsNullOrEmpty( lump.Name ) ? System.IO.Path.GetFileNameWithoutExtension( path ) : lump.Name;
 			if ( name != "default_ents" ) continue;
 			var lighting = new ProbeLighting( this );
-			var objects = new MapObjects( local, clip );
+			var objects = new MapObjects( clip );
 			var cables = new StaticParticleCable( local, ResourcePrefix );
 			var entities = new List<MapLoader.ObjectEntry>();
 			foreach ( var source in lump.Entities )
 			{
 				var entity = ResolveEntity( source.Values, lighting );
+				if ( entity.TypeName == "env_soundscape" ) CreateSoundscape( root, entity );
 				if ( entity.TypeName is "path_particle_rope_clientside" or "path_particle_rope" )
 					cables.Create( root, entity );
 				entities.Add( entity );
@@ -117,6 +120,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 		models.Clear();
 		overlays.Clear();
 		lightingTextures.Clear();
+		waterVolumes.Clear();
 		physics = playerClip = null;
 	}
 
@@ -172,6 +176,14 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 			return Host.Files.FileExists( external ) ? new WorldScene( local, external, false ) : null;
 		}
 
+		const string soundscape = ".sndscape";
+		if ( name.EndsWith( soundscape, StringComparison.OrdinalIgnoreCase ) )
+		{
+			if ( !Open() || !Soundscapes.TryGetValue( name[..^soundscape.Length], out var loops ) ) return null;
+			type = ResourceType.GameResource;
+			return new SoundscapeLoader( loops );
+		}
+
 		if ( name.EndsWith( ".vpost.vmat", StringComparison.OrdinalIgnoreCase ) )
 		{
 			var profile = name[..^5];
@@ -188,6 +200,21 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 		return local.CreateLoader( type, file );
 	}
 
+	void CreateSoundscape( GameObject root, MapLoader.ObjectEntry entity )
+	{
+		if ( entity.GetValue<bool>( "startdisabled" ) || entity.GetString( "soundevent" ) is not { Length: > 0 } name ) return;
+		if ( !Soundscapes.ContainsKey( name ) || GameResource.Load<Soundscape>( $"{Path}/{name}.sndscape" ) is not { } soundscape ) return;
+
+		var radius = entity.GetValue<float>( "radius" );
+		var go = new GameObject( root, false, name ) { LocalPosition = entity.Position };
+		var trigger = go.AddComponent<SoundscapeTrigger>();
+		trigger.Soundscape = soundscape;
+		trigger.Type = radius == -1 ? SoundscapeTrigger.TriggerType.Point : SoundscapeTrigger.TriggerType.Sphere;
+		trigger.Radius = radius;
+		trigger.StayActiveOnExit = true;
+		go.Enabled = true;
+	}
+
 	string ProfilePath( string path )
 	{
 		path = path.Replace( '\\', '/' ).TrimStart( '/' );
@@ -196,6 +223,9 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 
 	MapLoader.ObjectEntry ResolveEntity( Dictionary<uint, string> entity, ProbeLighting lighting )
 	{
+		var source = new MapLoader.ObjectEntry( entity );
+		if ( source.TypeName == "func_water" ) ReadWater( source );
+
 		var values = new Dictionary<uint, string>( entity.Count );
 		foreach ( var (key, value) in entity )
 		{
@@ -213,7 +243,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 				_ => value
 			};
 		}
-		lighting.Resolve( new MapLoader.ObjectEntry( entity ), values );
+		lighting.Resolve( source, values );
 		return new MapLoader.ObjectEntry( values );
 	}
 }

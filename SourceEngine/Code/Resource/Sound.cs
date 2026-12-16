@@ -77,13 +77,14 @@ internal static class SourceSoundEvents
 			sounds.Add( sound );
 		}
 		var distance = definition.AudibleDistance();
+		var gain = host.SoundMix?.Gain( definition.Waves, definition.SoundLevel, definition.Channel ) ?? 1;
 		var frames = definition.SampleFalloff( distance )
 			.Select( frame => new Curve.Frame( frame.Time, frame.Value ) { Mode = Curve.HandleMode.Linear } ).ToArray();
 		return new SoundEvent
 		{
 			UI = ambient,
 			Sounds = sounds,
-			Volume = new RangedFloat( definition.Volume.Min, definition.Volume.Max ),
+			Volume = new RangedFloat( definition.Volume.Min * gain, definition.Volume.Max * gain ),
 			Pitch = new RangedFloat( definition.Pitch.Min, definition.Pitch.Max ),
 			SelectionMode = SoundEvent.SoundSelectionMode.Random,
 			ReverbEnabled = !definition.Dry,

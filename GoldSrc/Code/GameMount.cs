@@ -4,8 +4,8 @@ namespace GoldSrc;
 
 internal interface INpcRegistry
 {
-	Func<int, char> RegisterModel( string relativePath, string path, bool isOriginal );
-	void Mount( MountContext context, IReadOnlyDictionary<string, string> models );
+	Func<int, char> HitgroupMaterial( string relativePath );
+	void Mount( MountContext context, GameplayModels models );
 }
 
 /// <summary>
@@ -34,7 +34,7 @@ public abstract partial class GameMount : BaseGameMount
 	internal virtual bool BuildRagdoll( string path, ModelBuilder builder, Mdl.Bone[] bones, Transform[] poses ) => false;
 	internal virtual INpcRegistry CreateNpcRegistry() => null;
 	internal virtual HashSet<string> GetWeaponViewModels() => null;
-	internal virtual void MountGameEntities( MountContext context, Dictionary<string, string> models ) { }
+	internal virtual void MountGameEntities( MountContext context, GameplayModels models ) { }
 	internal virtual string BreakableDropPath( int index ) => null;
 	internal virtual void ApplySoundCaptions( SoundFile sound, string path ) { }
 	internal virtual bool TrySpawnPointEntity( Maps.MapBuilder map, Bsp.BspFile bsp, Bsp.Entity entity ) => false;
@@ -115,8 +115,9 @@ public abstract partial class GameMount : BaseGameMount
 		_sprites.Clear();
 		var registry = CreateNpcRegistry();
 		var viewModels = GetWeaponViewModels();
-		var gameplayModels = registry is not null || viewModels is not null ? new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase ) : null;
-		foreach ( var dir in GameDirs )
+		var gameplayModels = registry is not null || viewModels is not null ? new GameplayModels() : null;
+		var dirs = GameDirs;
+		foreach ( var dir in dirs )
 		{
 			if ( !FileSystem.DirectoryExists( dir ) )
 				continue;
@@ -170,10 +171,10 @@ public abstract partial class GameMount : BaseGameMount
 						continue;
 
 					var modelPath = relativePath.Replace( '\\', '/' );
-					var hitgroupMaterial = registry?.RegisterModel( modelPath, path, dir == GameDirs[^1] );
+					var hitgroupMaterial = registry?.HitgroupMaterial( modelPath );
 					var animated = hitgroupMaterial is not null || viewModels?.Contains( modelPath ) == true;
 					context.Add( ResourceType.Model, path, new ModelLoader( fullPath, animated, hitgroupMaterial ) );
-					gameplayModels?.TryAdd( modelPath, path );
+					gameplayModels?.Add( modelPath, path, dir == dirs[^1] );
 				}
 				else if ( ext == ".wav" )
 				{

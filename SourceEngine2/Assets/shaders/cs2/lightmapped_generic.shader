@@ -44,10 +44,12 @@ public struct LightmappedGeneric : ISurface
 	float2 Layer1TexCoordScale = 1;
 	float2 Layer1TexCoordCenter = 0.5;
 	float2 Layer1TexCoordOffset;
+	float2 Layer1TexCoordScrollSpeed;
 	float Layer1TexCoordRotation;
 	float2 Layer1NormalTexCoordScale = 1;
 	float2 Layer1NormalTexCoordCenter = 0.5;
 	float2 Layer1NormalTexCoordOffset;
+	float2 Layer1NormalTexCoordScrollSpeed;
 	float Layer1NormalTexCoordRotation;
 	float2 Layer2TexCoordScale = 1;
 	float2 Layer2TexCoordCenter = 0.5;
@@ -111,8 +113,14 @@ public struct LightmappedGeneric : ISurface
 	void EvaluateLayers( SurfaceInput<Varyings> i, inout SurfaceOutput o, SamplerState filtering )
 	{
 		float2 uv = i.Uv;
-		uv = TextureTransforms ? SecondaryTextureUv( uv, Layer1TexCoordScale, Layer1TexCoordCenter, Layer1TexCoordOffset, Layer1TexCoordRotation ) : uv;
-		float2 normalUv = TextureTransforms ? SecondaryTextureUv( uv, Layer1NormalTexCoordScale, Layer1NormalTexCoordCenter, Layer1NormalTexCoordOffset, Layer1NormalTexCoordRotation ) : uv;
+		float2 normalUv = uv;
+		if ( TextureTransforms )
+		{
+			uv = SecondaryTextureUv( uv, Layer1TexCoordScale, Layer1TexCoordCenter, Layer1TexCoordOffset, Layer1TexCoordRotation );
+			normalUv = SecondaryTextureUv( uv, Layer1NormalTexCoordScale, Layer1NormalTexCoordCenter, Layer1NormalTexCoordOffset, Layer1NormalTexCoordRotation );
+			uv += frac( i.Time * Layer1TexCoordScrollSpeed );
+			normalUv += frac( i.Time * Layer1NormalTexCoordScrollSpeed );
+		}
 		float4 color = i.Sample( Color, uv, filtering );
 		color.rgb *= SrgbGammaToLinear( Layer1Tint );
 		float3 normalRoughness = i.Sample( Layer1NormalRoughness, normalUv, filtering ).rgb;

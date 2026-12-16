@@ -289,7 +289,6 @@ public static class Machines
 				npc.AttackDelay = 0;
 				npc.AttackHeight = 430;
 				npc.Voice = "NPC_Strider";
-				npc.PainSound = "NPC_Strider.Pain";
 				npc.EyeHeight = 430;
 				p.Root.AddComponent<StriderCannon>();
 				p.Root.AddComponent<StriderStomp>();

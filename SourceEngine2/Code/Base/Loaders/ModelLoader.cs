@@ -5,7 +5,7 @@ using System;
 
 namespace SourceEngine2.Base;
 
-sealed class ModelLoader( Content content, string file ) : ResourceLoader, IModelSource
+sealed partial class ModelLoader( Content content, string file ) : ResourceLoader, IModelDataSource
 {
 	byte[] IResourceSource.ReadDependency( string path ) => content.ReadDependency( path );
 

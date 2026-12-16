@@ -18,7 +18,7 @@ float4 StageSample( Texture2D image, float2 uv, float4 transform, float2 scroll 
 	return float4( SrgbLinearToGamma( sample.rgb ), sample.a );
 }
 
-#if S_UE2_COMBINER == 3
+#if S_UE2_LAYERS == 2
 	float g_flLastStage < Default( 2 ); >;
 	// Borealis binds these resources by their declared names in GPU-driven draws.
 	CreateInputTexture2D( Stage3, Srgb, 8, "", "_stage", "Combiner", Default4( 1, 1, 1, 1 ) );
@@ -52,50 +52,48 @@ float4 StageSample( Texture2D image, float2 uv, float4 transform, float2 scroll 
 	float4 g_vStageParams8 < Default4( 0, 0, 0, 0 ); >;
 #endif
 
-#if S_UE2_COMBINER == 1 || S_UE2_COMBINER == 2 || S_UE2_COMBINER == 5
-	float g_flSpecularLayer < Default( 0 ); >;
-#endif
+float g_flSpecularLayer < Default( 0 ); >;
 
-#if S_UE2_COMBINER == 7
-	CreateInputTexture2D( Overlay, Srgb, 8, "", "_overlay", "Combiner", Default4( 1, 1, 1, 1 ) );
-	Texture2D g_tOverlay < Channel( RGBA, Box( Overlay ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
-	float4 g_vOverlayUV < Default4( 1, 1, 0, 0 ); >;
-	float2 g_vOverlayScroll < Default2( 0, 0 ); >;
-	bool g_bInvertOverlayMask < Default( 0 ); >;
-	float g_flOverlayAlpha < Default( 0 ); >;
-#endif
+CreateInputTexture2D( Overlay, Srgb, 8, "", "_overlay", "Combiner", Default4( 1, 1, 1, 1 ) );
+Texture2D g_tOverlay < Channel( RGBA, Box( Overlay ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
+float4 g_vOverlayUV < Default4( 1, 1, 0, 0 ); >;
+float2 g_vOverlayScroll < Default2( 0, 0 ); >;
+bool g_bInvertOverlayMask < Default( 0 ); >;
+float g_flOverlayAlpha < Default( 0 ); >;
 
-float4 CombineLayers( float2 uv, float2 secondUV, float4 vertexColor )
+float4 CombineLayers( float2 uv, float2 secondUV, float4 vertexColor, int mode )
 {
-	#if S_UE2_ANIMATED == 1
-		float4 a = SampleFrame( g_sBitmap, uv * g_vLayer1UV.xy + g_vLayer1UV.zw + g_flTime * g_vLayerScroll.xy );
+	float4 a;
+	#if S_UE2_LAYERS
+	if ( g_nAnimatedLayer == 1 )
+	{
+		a = SampleFrame( g_sBitmap, uv * g_vLayer1UV.xy + g_vLayer1UV.zw + g_flTime * g_vLayerScroll.xy );
 		a.rgb = SrgbLinearToGamma( a.rgb );
-	#else
-		float4 a = StageSample( g_tColor, uv, g_vLayer1UV, g_vLayerScroll.xy );
+	}
+	else
 	#endif
-	#if S_UE2_COMBINER == 7
-		float2 layer2UV = uv;
-	#else
-		float2 layer2UV = secondUV;
-	#endif
-	#if S_UE2_COMBINER == 4
-		// The first fixed-function stage inherits diffuse vertex color when Material2 is empty.
-		float4 b = vertexColor;
-	#elif S_UE2_ANIMATED == 2
-		float4 b = SampleFrame( g_sBitmap, layer2UV * g_vLayer2UV.xy + g_vLayer2UV.zw + g_flTime * g_vLayerScroll.zw );
+		a = StageSample( g_tColor, uv, g_vLayer1UV, g_vLayerScroll.xy );
+
+	float2 layer2UV = mode == 7 ? uv : secondUV;
+	float4 b;
+	if ( mode == 4 )
+		b = vertexColor;
+	#if S_UE2_LAYERS
+	else if ( g_nAnimatedLayer == 2 )
+	{
+		b = SampleFrame( g_sBitmap, layer2UV * g_vLayer2UV.xy + g_vLayer2UV.zw + g_flTime * g_vLayerScroll.zw );
 		b.rgb = SrgbLinearToGamma( b.rgb );
-	#else
-		float4 b = StageSample( g_tLayer2, layer2UV, g_vLayer2UV, g_vLayerScroll.zw );
+	}
 	#endif
-	#if S_UE2_COMBINER == 2
-		float mask = LayerMask( uv );
-	#else
-		float mask = g_flMaskSource == 2 ? vertexColor.a : g_flMaskSource == 1 ? b.a : a.a;
-	#endif
+	else
+		b = StageSample( g_tLayer2, layer2UV, g_vLayer2UV, g_vLayerScroll.zw );
+
+	float mask = g_flMaskSource == 2 ? vertexColor.a : g_flMaskSource == 1 ? b.a : a.a;
+	if ( mode == 2 ) mask = LayerMask( uv );
 	if ( g_bInvertMask ) mask = 1 - mask;
 
 	float4 result = CombineStage( a, b, mask, g_flColorOperation, g_flAlphaOperation, g_flModulate );
-	#if S_UE2_COMBINER == 3
+	#if S_UE2_LAYERS == 2
 		#define APPLY_STAGE(N) if ( g_flLastStage >= N ) { \
 			float4 params = g_vStageParams##N; \
 			float4 layer = StageSample( g_tStage##N, uv, g_vStageUV##N, params.xy ); \
@@ -107,13 +105,15 @@ float4 CombineLayers( float2 uv, float2 secondUV, float4 vertexColor )
 		APPLY_STAGE(7)
 		APPLY_STAGE(8)
 	#endif
-	#if S_UE2_COMBINER == 1 || S_UE2_COMBINER == 2 || S_UE2_COMBINER == 5
+	if ( mode == 1 || mode == 2 || mode == 5 )
+	{
 		if ( g_flSpecularLayer > 0 ) result.rgb = saturate( result.rgb + (g_flSpecularLayer == 1 ? a.rgb : b.rgb) );
-	#endif
-	#if S_UE2_COMBINER == 7
+	}
+	if ( mode == 7 )
+	{
 		float4 overlay = StageSample( g_tOverlay, secondUV, g_vOverlayUV, g_vOverlayScroll );
 		float alpha = LayerMask( uv );
 		result = CombineStage( result, overlay, g_bInvertOverlayMask ? 1 - alpha : alpha, 5, g_flOverlayAlpha, 1 );
-	#endif
+	}
 	return float4( SrgbGammaToLinear( result.rgb ), result.a );
 }

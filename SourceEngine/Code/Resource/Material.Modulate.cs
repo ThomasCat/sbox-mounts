@@ -25,7 +25,9 @@ internal sealed partial class SourceMaterialBuilder
 			throw new InvalidDataException( $"{name}: material modulation overflows." );
 		var material = CreateShaderMaterial( "shaders/source1/modulate.shader", resourceName, translucent: true );
 		animation.GetValueOrDefault().Bind( material, color );
-		material.SetFeature( "F_SOURCE_MOD2X", parameters.Boolean( "$mod2x" ) ? 1 : 0 );
+		var mod2x = parameters.Boolean( "$mod2x" );
+		material.SetFeature( "F_SOURCE_MOD2X", mod2x ? 1 : 0 );
+		material.Set( "g_flSourceFogTarget", mod2x ? 0.5f : 1f );
 		material.SetFeature( "F_SOURCE_WRITEZ", parameters.Boolean( "$writez" ) ? 1 : 0 );
 		material.SetFeature( "F_RENDER_BACKFACES", parameters.Boolean( "$nocull" ) ? 1 : 0 );
 		material.SetFeature( "F_TRANSLUCENT", 1 );

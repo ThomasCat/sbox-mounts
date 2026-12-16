@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace UnrealEngine2.Postal2.Weapons;
 
-internal class ExplosionPrefab( float delay, float amount, float radius, float force, string[] layers, string[] groundLayers, string[] pawnLayers, string airSound, string groundSound ) : ResourceLoader<GameMount>
+internal class ExplosionPrefab( float delay, float amount, float radius, float impulse, string[] layers, string[] groundLayers, string[] pawnLayers, string airSound, string groundSound ) : ResourceLoader<GameMount>
 {
 	public float HearingRange { get; init; }
 	public float NotifyDelay { get; init; }
@@ -26,7 +26,7 @@ internal class ExplosionPrefab( float delay, float amount, float radius, float f
 			damage.DamageOnEnabled = false;
 			damage.DamageAmount = amount;
 			damage.Radius = radius;
-			damage.PhysicsForceScale = force;
+			damage.PhysicsForceScale = Spit ? 0 : Units.BlastForceScale( amount, impulse );
 			damage.DamageTags.Add( Spit ? "vomit" : "blast" );
 			if ( ExplosiveDamage ) damage.DamageTags.Add( "explosion" );
 			if ( Burns ) damage.DamageTags.Add( "burn" );
@@ -39,7 +39,13 @@ internal class ExplosionPrefab( float delay, float amount, float radius, float f
 				flash.RingPath = $"mount://{Host.Ident}/sounds/{FlashRing}.vsnd";
 				explosion = flash;
 			}
-			else explosion = Spit ? root.AddComponent<SpitExplosion>() : root.AddComponent<Explosion>();
+			else if ( Spit )
+			{
+				var spit = root.AddComponent<SpitExplosion>();
+				spit.Impulse = impulse;
+				explosion = spit;
+			}
+			else explosion = root.AddComponent<Explosion>();
 			Configure( root );
 			explosion.Delay = delay;
 			explosion.HearingRange = HearingRange;

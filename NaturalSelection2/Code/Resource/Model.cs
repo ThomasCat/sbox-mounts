@@ -767,12 +767,18 @@ public partial class ModelLoader( string fullPath ) : ResourceLoader<GameMount>
 		return new();
 	}
 
+	string graphPath;
 	SparkAnimationGraph graphDefinition;
 
 	internal SparkAnimationGraph ReadGraph( string path )
 	{
 		lock ( sourceLock )
-			return graphDefinition ??= SparkAnimationGraph.Read( Host.ReadAllBytes( path ) );
+		{
+			if ( graphPath == path ) return graphDefinition;
+			graphDefinition = SparkAnimationGraph.Read( Host.ReadAllBytes( path ) );
+			graphPath = path;
+			return graphDefinition;
+		}
 	}
 
 	internal int SequenceIndex( string name )

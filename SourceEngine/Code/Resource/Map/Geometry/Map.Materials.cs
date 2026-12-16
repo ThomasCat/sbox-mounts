@@ -35,9 +35,15 @@ partial class MapLoader
 				bindings.Flags["g_flSourceReceiveDecals"] = false;
 			if ( lightmapped )
 			{
-				bindings.Features["F_SOURCE_LIGHTMAP"] = 1;
-				bindings.Features["F_SOURCE_LIGHTMAP_HDR"] = bsp.Hdr ? 1 : 0;
-				BindLightmap( bindings, page );
+				var fourWay = material.ShaderName == "shaders/source1/lightmapped_4wayblend.shader";
+				if ( fourWay )
+				{
+					bindings.Features["F_SOURCE_LIGHTMAP"] = 1;
+					bindings.Features["F_SOURCE_LIGHTMAP_HDR"] = bsp.Hdr ? 1 : 0;
+				}
+				else
+					bindings.Integers["g_nSourceLightmap"] = bsp.Hdr ? 2 : 1;
+				BindLightmap( bindings, page, bsp.Hdr && !fourWay );
 			}
 
 			material = Host.CreateMaterialVariant( material, variantName, bindings );

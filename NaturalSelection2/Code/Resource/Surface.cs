@@ -23,7 +23,7 @@ internal sealed class SurfaceLoader( string name ) : ResourceLoader<GameMount>
 		_ => "metal"
 	};
 
-	static string Impact( string surface ) => surface switch
+	internal static string Impact( string surface ) => surface switch
 	{
 		"infestation" => "organic",
 		"light_metal" => "thin_metal",
@@ -31,6 +31,8 @@ internal sealed class SurfaceLoader( string name ) : ResourceLoader<GameMount>
 		"metal" or "door" or "electronic" or "thin_metal" or "rock" or "armor" or "flesh" or "membrane" => surface,
 		_ => "organic" // DamageEffects.lua's generic bullet impact.
 	};
+
+	internal static string AxeSound( string surface ) => $"materials/{(surface == "door" ? "organic" : Impact( surface ))}/axe";
 
 	internal static string SoundPath( string id ) => $"sounds/surfaces/{id}.sound";
 
@@ -45,6 +47,7 @@ internal sealed class SurfaceLoader( string name ) : ResourceLoader<GameMount>
 			foreach ( var slot in new[] { "footstep_left", "footstep_right", "footstep_left_for_enemy", "footstep_right_for_enemy", "backpedal_left", "backpedal_right", "fall" } )
 				sounds.Add( $"materials/{steps}/{slot}" );
 			sounds.Add( $"materials/{impact}/ricochet" );
+			sounds.Add( AxeSound( name ) );
 			sounds.Add( $"materials/{(impact == "door" ? "organic" : impact)}/bash" );
 		}
 		sounds.Add( "marine/common/jump" );

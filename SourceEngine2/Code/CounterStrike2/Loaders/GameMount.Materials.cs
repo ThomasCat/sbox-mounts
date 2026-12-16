@@ -57,6 +57,7 @@ sealed partial class GameMount
 
 		if ( shader is "csgo_water.vfx" or "csgo_water_fancy.vfx" )
 		{
+			material.Attributes.Set( "WaterSurface", 1 );
 			material.Attributes.Set( "bWantsFBCopyTexture", 1 );
 			return;
 		}

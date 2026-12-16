@@ -8,6 +8,9 @@ internal enum WaveEncoding { Standard, DistanceVariant, Directional, Doppler }
 internal sealed record SourceSoundDefinition( string Name, string SourcePath, IReadOnlyList<string> Waves,
 	(float Min, float Max) Volume, (float Min, float Max) Pitch, float SoundLevel, bool Dry, WaveEncoding Encoding = WaveEncoding.Standard )
 {
+	internal string Channel { get; init; }
+	internal float CompatibilityAttenuation { get; init; }
+
 	internal SourceSoundDefinition ForGender( string gender ) =>
 		Waves.Any( w => w.Contains( "$gender" ) )
 			? this with { Waves = Waves.Select( w => w.Replace( "$gender", gender ) ).ToArray() }
@@ -16,6 +19,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 	internal float Gain( float distance )
 	{
 		if ( SoundLevel == 0 ) return 1;
+		if ( CompatibilityAttenuation > 0 ) return Math.Clamp( 1 - distance * CompatibilityAttenuation / 1000, 0, 1 );
 		var relative = distance * MathF.Pow( 10, (60 - SoundLevel + 4 * distance / 1200) / 20 ) / 36;
 		var gain = relative > 0.1f ? 1 / relative : 10;
 		if ( gain > 0.5f )
@@ -31,6 +35,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 	internal float AudibleDistance()
 	{
 		if ( SoundLevel == 0 ) return 0;
+		if ( CompatibilityAttenuation > 0 ) return 1000 / CompatibilityAttenuation;
 		float max = 128;
 		while ( Gain( max ) > 0.001f ) max *= 2;
 		float min = 0;
@@ -45,6 +50,9 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 
 	internal (float Time, float Value)[] SampleFalloff( float distance )
 	{
+		if ( SoundLevel == 0 ) return [(0, 1), (1, 1)];
+		if ( CompatibilityAttenuation > 0 ) return [(0, 1), (1, Gain( distance ))];
+
 		var frames = new (float Time, float Value)[257];
 		for ( int i = 0; i < frames.Length; i++ )
 		{
@@ -83,6 +91,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			throw new InvalidDataException( $"{path}: sound '{root.Name}' has invalid volume or pitch." );
 
 		float level = 75;
+		float compatibilityAttenuation = 0;
 		foreach ( var entry in root.Children )
 		{
 			if ( entry.IsBlock ) continue;
@@ -92,6 +101,7 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 				if ( range.Min != range.Max )
 					throw new NotSupportedException( $"{path}: sound '{root.Name}' uses randomized sound levels." );
 				level = range.Min;
+				compatibilityAttenuation = 0;
 			}
 			else if ( entry.Name.Equals( "attenuation", StringComparison.OrdinalIgnoreCase )
 				|| entry.Name.Equals( "CompatibilityAttenuation", StringComparison.OrdinalIgnoreCase ) )
@@ -99,7 +109,8 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 				var range = Range( entry.Value, path );
 				if ( range.Min != range.Max || range.Min < 0 )
 					throw new NotSupportedException( $"{path}: sound '{root.Name}' uses unsupported attenuation '{entry.Value}'." );
-				// GoldSrc's linear CompatibilityAttenuation curve is not kept: every level uses Source's curve.
+				// Compatibility events use GoldSrc's linear falloff, but mixer rules still use sound level.
+				compatibilityAttenuation = entry.Name.Equals( "CompatibilityAttenuation", StringComparison.OrdinalIgnoreCase ) ? range.Min : 0;
 				level = range.Min == 0 ? 0 : 50 + 20 / range.Min;
 			}
 		}
@@ -107,7 +118,11 @@ internal sealed record SourceSoundDefinition( string Name, string SourcePath, IR
 			throw new InvalidDataException( $"{path}: sound '{root.Name}' has invalid sound level." );
 		level = MathF.Truncate( level );
 
-		return new( root.Name, path, waves.AsReadOnly(), volume, (pitch.Min / 100, pitch.Max / 100), level, dry, encoding );
+		return new( root.Name, path, waves.AsReadOnly(), volume, (pitch.Min / 100, pitch.Max / 100), level, dry, encoding )
+		{
+			Channel = parameters.String( "channel" ),
+			CompatibilityAttenuation = compatibilityAttenuation
+		};
 
 		void AddWave( string wave )
 		{

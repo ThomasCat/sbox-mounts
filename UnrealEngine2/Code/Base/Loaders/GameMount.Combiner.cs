@@ -22,7 +22,7 @@ public abstract partial class GameMount
 			{
 				var bitmap = allowAnimation && type == "Texture" ? Host.LoadMaterial( Package, reference, owner ) : null;
 				var image = bitmap?.GetTexture( "g_tColor" ) ?? Texture.Load( Host.BitmapUri( Package, reference, owner ) );
-				return image is { IsError: false } ? new Layer( image, new( 1, 1, 0, 0 ), default, Animation: bitmap?.GetFeature( "F_UE2_ANIMATED" ) == 1 ? bitmap : null ) : null;
+				return image is { IsError: false } ? new Layer( image, new( 1, 1, 0, 0 ), default, Animation: AnimatedLayer( bitmap ) == 1 ? bitmap : null ) : null;
 			}
 			if ( allowMotion && type is ("TexOscillator" or "TexRotator") )
 			{
@@ -38,9 +38,9 @@ public abstract partial class GameMount
 			TextureCoords coords;
 			var source = Host.GetByPath( path ) is TextureTransformMaterial transform ? transform.Resolve( false, out coords )
 				: Host.ReadBitmapInput( Package, reference, owner, out coords );
-			if ( source?.GetTexture( "g_tColor" ) is not { IsError: false } texture || source.GetFeature( "F_UE2_UV_MOTION" ) != 0 ) return null;
+			if ( source?.GetTexture( "g_tColor" ) is not { IsError: false } texture || source.GetVector4( "g_nUVMotion" ).x != 0 ) return null;
 			return new Layer( texture, new( coords.Scale.x, coords.Scale.y, coords.Offset.x, coords.Offset.y ), coords.Scroll,
-				Animation: allowAnimation && source.GetFeature( "F_UE2_ANIMATED" ) == 1 ? source : null );
+				Animation: allowAnimation && AnimatedLayer( source ) == 1 ? source : null );
 		}
 
 		UnrealCombiner Read()
@@ -133,8 +133,8 @@ public abstract partial class GameMount
 
 			var material = current.BuildPair( combine, current.Owner, Path );
 			if ( material is null || stages is null ) return material;
-			if ( material.GetFeature( "F_UE2_COMBINER" ) != 1 ) return null;
-			material.SetFeature( "F_UE2_COMBINER", 3 );
+			if ( Combiner( material ) != 1 ) return null;
+			SetCombiner( material, 3 );
 			material.Set( "g_flLastStage", stages.Count + 2 );
 			for ( int i = 0; i < stages.Count; i++ )
 			{
@@ -154,16 +154,16 @@ public abstract partial class GameMount
 		{
 			if ( op.Second == 0 || op.AlphaOperation > CombineAlpha.Second || ReadLayer( op.Mask, Owner ) is not { } mask ) return null;
 			var overlay = Material.Load( Host.MaterialUri( Package, op.Second, Owner ) );
-			if ( overlay?.GetTexture( "g_tColor" ) is not { IsError: false } layer || overlay.GetFeature( "F_UE2_COMBINER" ) != 0
-				|| overlay.GetFeature( "F_UE2_ADDRESS" ) != 0 || overlay.GetFeature( "F_UE2_ANIMATED" ) != 0 ) return null;
+			if ( overlay?.GetTexture( "g_tColor" ) is not { IsError: false } layer || Combiner( overlay ) != 0
+				|| overlay.Attributes.GetBool( "UE2Clamped" ) || AnimatedLayer( overlay ) != 0 ) return null;
 			if ( Package.ClassName( op.Second ) is not ("Texture" or "ConstantColor" or "WetTexture" or "TexScaler" or "TexPanner" or "TexRotator" or "TexOscillator") ) return null;
 			var innerPath = Host.MaterialUri( Package, op.First, Owner );
 			var inner = Material.Load( innerPath );
-			if ( inner?.GetFeature( "F_UE2_COMBINER" ) != 1 ) return null;
+			if ( Combiner( inner ) != 1 ) return null;
 			var material = target ?? inner.CreateCopy( Path );
-			if ( target is null ) material.SetFeature( "F_UE2_COMBINER", 7 );
+			if ( target is null ) SetCombiner( material, 7 );
 			else if ( Host.GetByPath( innerPath ) is not CombinerMaterial pair || !pair.ApplyDiffuse( target ) ) return null;
-			if ( overlay.GetFeature( "F_UE2_UV_MOTION" ) != 0 && !CopyBitmapMotion( overlay, material, MotionInput.SecondLayer ) ) return null;
+			if ( overlay.GetVector4( "g_nUVMotion" ).x != 0 && !CopyBitmapMotion( overlay, material, MotionInput.SecondLayer ) ) return null;
 			var scale = overlay.GetVector4( "g_vTexCoordScale" );
 			var offset = overlay.GetVector4( "g_vTexCoordOffset" );
 			material.Set( "g_tOverlay", layer );
@@ -205,7 +205,7 @@ public abstract partial class GameMount
 				int bitmap = reflectSecond ? combine.First : combine.Second;
 				material = BuildEnvironment( reflectSecond ? combine.Second : combine.First, path );
 				if ( material?.ShaderName != EnvironmentShader ) return null;
-				material.SetFeature( "F_UE2_ENV_MODE", maskLayer.HasValue ? 5 : 4 );
+				material.Set( "g_nEnvironmentMode", maskLayer.HasValue ? 5 : 4 );
 				material.Set( "g_bReflectSecond", reflectSecond );
 				if ( Package.ClassName( bitmap ) is "TexOscillator" or "TexRotator" )
 				{
@@ -227,17 +227,17 @@ public abstract partial class GameMount
 				var second = ReadLayer( combine.Second, owner, allowMotion: !separate, allowAnimation: target is null );
 				if ( ReadLayer( combine.First, owner, allowMotion: !single && !separate, allowAnimation: target is null ) is not { } a || (!single && second is null) ) return null;
 				material = target ?? Material.Create( path, SurfaceShader );
-				if ( target is null ) material.SetFeature( "F_UE2_COMBINER", single ? 4 : maskLayer.HasValue ? 2 : 1 );
+				if ( target is null ) SetCombiner( material, single ? 4 : maskLayer.HasValue ? 2 : 1 );
 				if ( (a.Motion ?? second?.Motion) is { } motion )
 				{
 					if ( !CopyBitmapMotion( motion, material, a.Motion is null ? MotionInput.SecondLayer : MotionInput.FirstLayer ) ) return null;
 					if ( a.Motion is not null && second?.Motion is { } other && !CopyBitmapMotion( other, material, MotionInput.SecondRotation ) ) return null;
-					material.SetFeature( "F_UE2_COMBINER", 5 );
+					SetCombiner( material, 5 );
 				}
 				if ( (a.Animation ?? second?.Animation) is { } frames )
 				{
 					if ( a.Animation is not null && second?.Animation is not null ) return null;
-					material.SetFeature( "F_UE2_ANIMATED", a.Animation is null ? 2 : 1 );
+					material.Set( "g_nAnimatedLayer", a.Animation is null ? 2 : 1 );
 					CopyFrameSequence( frames, material );
 				}
 				material.SetFeature( "F_UE2_WRITE_DEPTH", 1 );

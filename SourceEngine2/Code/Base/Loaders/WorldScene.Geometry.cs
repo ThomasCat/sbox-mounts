@@ -134,12 +134,16 @@ sealed partial class WorldScene
 		{
 			if ( local.FindMaterial( name, group.Key.Material ) is not { } path ) continue;
 			if ( Material.Load( path ) is not { IsError: false } material ) continue;
+			if ( material.Attributes.GetInt( "SkyOccluder" ) != 0 ) continue;
 			// Aggregates submit in the opaque pass. Blended surfaces must draw after it.
 			bool overlay = source.Overlay;
 			if ( overlay ) material = OverlayMaterial( material );
-			bool sorted = overlay || material.Flags.IsTranslucent || material.Flags.GetInt( "bWantsFBCopyTexture" ) != 0;
+			bool water = waterVolumes.Count != 0 && material.Attributes.GetInt( "WaterSurface" ) != 0;
+			bool sorted = water || overlay || material.Flags.IsTranslucent || material.Flags.GetInt( "bWantsFBCopyTexture" ) != 0;
 			foreach ( var batch in group.Chunk( sorted ? 1 : AggregateRenderer.MaxFragments ) )
 			{
+				if ( water && CreateWater( parent, batch[0].Bounds.Transform( batch[0].Transform ) ) ) continue;
+
 				var infos = sorted ? null : new List<AggregateFragmentInfo>( batch.Length );
 				if ( infos is not null )
 					foreach ( var fragment in batch )

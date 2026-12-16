@@ -2,13 +2,11 @@
 
 #include "sbox/pass.slangh"
 
-#include "sbox/common_features.slangh"
-
+Feature( F_RENDER_BACKFACES, 0..1, "Rendering" );
 Feature( F_ID3_BLEND, 0..5( 0="Opaque", 1="Alpha", 2="Additive", 3="Multiply", 4="Premultiplied", 5="Modulate2x" ), "id" );
-Feature( F_ID3_ALPHA_TEST, 0..1, "id" );
+Feature( F_ID3_SURFACE, 0..2( 0="Opaque", 1="Masked or blended", 2="Sky" ), "id" );
 Feature( F_ID3_DEPTH_WRITE, 0..1, "id" );
 Feature( F_ID3_EXTENDED, 0..1, "id" );
-Feature( F_ID3_SKY, 0..1, "id" );
 
 Mode( Forward );
 Mode( Depth, S_MODE_DEPTH );
@@ -111,32 +109,20 @@ struct PixelInput
 #endif
 
 #if ( PROGRAM == VFX_PROGRAM_PS )
-StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-StaticCombo( S_ID3_BLEND, F_ID3_BLEND, Sys( ALL ) );
-StaticCombo( S_ID3_ALPHA_TEST, F_ID3_ALPHA_TEST, Sys( ALL ) );
-StaticCombo( S_ID3_DEPTH_WRITE, F_ID3_DEPTH_WRITE, Sys( ALL ) );
+StaticCombo( S_ID3_SURFACE, F_ID3_SURFACE, Sys( ALL ) );
 StaticCombo( S_ID3_EXTENDED, F_ID3_EXTENDED, Sys( ALL ) );
-StaticCombo( S_ID3_SKY, F_ID3_SKY, Sys( ALL ) );
-
-// The mount creates skies as opaque surfaces with no alpha test or depth override.
-DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_BLEND ) );
-DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_ALPHA_TEST ) );
-DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_DEPTH_WRITE ) );
-
-#define S_ID3_TRANSLUCENT ( S_ID3_BLEND != 0 )
 
 #define BLEND_MODE_ALREADY_SET
-#if S_ID3_TRANSLUCENT
-	#define DEPTH_STATE_ALREADY_SET
-	RenderState( DepthEnable, true );
-	RenderState( DepthFunc, GREATER_EQUAL );
-	RenderState( DepthWriteEnable, S_ID3_DEPTH_WRITE != 0 );
-#endif
+#define DEPTH_STATE_ALREADY_SET
+RenderState( DepthEnable, true );
+RenderState( DepthFunc, GREATER_EQUAL );
+RenderState( DepthWriteEnable, F_ID3_BLEND == 0 || F_ID3_DEPTH_WRITE );
 #include "sbox/pixel.slangh"
+RenderState( CullMode, F_RENDER_BACKFACES ? NONE : BACK );
 
 #if S_MODE_DEPTH
 	RenderState( BlendEnable, false );
-#elif S_ID3_BLEND == 1
+#elif F_ID3_BLEND == 1
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, SRC_ALPHA );
 	RenderState( DstBlend, INV_SRC_ALPHA );
@@ -144,7 +130,7 @@ DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_DEPTH_WRITE ) );
 	RenderState( SrcBlendAlpha, ONE );
 	RenderState( DstBlendAlpha, INV_SRC_ALPHA );
 	RenderState( BlendOpAlpha, ADD );
-#elif S_ID3_BLEND == 2
+#elif F_ID3_BLEND == 2
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, ONE );
 	RenderState( DstBlend, ONE );
@@ -152,7 +138,7 @@ DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_DEPTH_WRITE ) );
 	RenderState( SrcBlendAlpha, ONE );
 	RenderState( DstBlendAlpha, ONE );
 	RenderState( BlendOpAlpha, ADD );
-#elif S_ID3_BLEND == 3
+#elif F_ID3_BLEND == 3
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, DEST_COLOR );
 	RenderState( DstBlend, ZERO );
@@ -160,7 +146,7 @@ DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_DEPTH_WRITE ) );
 	RenderState( SrcBlendAlpha, ONE );
 	RenderState( DstBlendAlpha, ZERO );
 	RenderState( BlendOpAlpha, ADD );
-#elif S_ID3_BLEND == 4
+#elif F_ID3_BLEND == 4
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, ONE );
 	RenderState( DstBlend, INV_SRC_ALPHA );
@@ -168,7 +154,7 @@ DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_DEPTH_WRITE ) );
 	RenderState( SrcBlendAlpha, ONE );
 	RenderState( DstBlendAlpha, INV_SRC_ALPHA );
 	RenderState( BlendOpAlpha, ADD );
-#elif S_ID3_BLEND == 5
+#elif F_ID3_BLEND == 5
 	RenderState( BlendEnable, true );
 	RenderState( SrcBlend, DEST_COLOR );
 	RenderState( DstBlend, SRC_COLOR );
@@ -179,9 +165,9 @@ DynamicComboRule( Allow1( S_ID3_SKY, S_ID3_DEPTH_WRITE ) );
 #endif
 
 BoolAttribute( renderbackfaces, F_RENDER_BACKFACES != 0 );
-#if S_ID3_TRANSLUCENT
-	BoolAttribute( translucent, true );
-#endif
+BoolAttribute( translucent, F_ID3_BLEND != 0 );
+int g_nId3Blend < Default( 0 ); >;
+bool g_bId3DepthWrite < Default( 0 ); >;
 
 SamplerState g_sId3Wrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
 SamplerState g_sId3Clamp < Filter( ANISO ); AddressU( CLAMP ); AddressV( CLAMP ); >;
@@ -684,7 +670,7 @@ float Id3FogAmount( float3 positionWs )
 	#endif
 
 	float4 acc;
-	#if S_ID3_SKY
+	#if S_ID3_SURFACE == 2
 		if ( g_vId3Params.x > 0.5 )
 		{
 			float4 sky = g_tSkyCube.Sample( g_sId3Cube, -viewDirWs );
@@ -702,7 +688,7 @@ float Id3FogAmount( float3 positionWs )
 		}
 	#else
 		acc = ID3_EVAL( 0, ctx );
-		#if S_ID3_ALPHA_TEST || S_ID3_TRANSLUCENT
+		#if S_ID3_SURFACE == 1
 			clip( acc.a < 0 ? -1 : 1 );
 		#endif
 		acc.a = max( acc.a, 0 );
@@ -729,40 +715,34 @@ float Id3FogAmount( float3 positionWs )
 	else if ( outputMode > 2.5 && outputMode < 3.5 ) acc.a = 1 - acc.a;
 	else if ( outputMode > 3.5 && outputMode < 4.5 ) acc.rgb = ( 1 + acc.rgb ) * 0.5;
 
-	#if !S_ID3_TRANSLUCENT
-		acc.a = 1;
-	#endif
+	if ( g_nId3Blend == 0 ) acc.a = 1;
 
 	#if S_MODE_DEPTH
-		#if S_ID3_TRANSLUCENT && !S_ID3_DEPTH_WRITE
-			clip( -1 );
-		#endif
+		if ( g_nId3Blend != 0 && !g_bId3DepthWrite ) clip( -1 );
 		return float4( 0, 0, 0, 1 );
 	#else
 		// Quake 3 fog volumes
 		float fog = Id3FogAmount( positionWs );
 		if ( fog > 0 )
 		{
-			#if S_ID3_BLEND == 2
+			if ( g_nId3Blend == 2 )
 				acc.rgb *= 1 - fog;
-			#elif S_ID3_BLEND == 3 || S_ID3_BLEND == 5
+			else if ( g_nId3Blend == 3 || g_nId3Blend == 5 )
 				acc.rgb = lerp( acc.rgb, 1, fog );
-			#else
+			else
 				acc.rgb = lerp( acc.rgb, g_vId3FogColor.rgb, fog );
-			#endif
 		}
 
 		float4 output = float4( SrgbGammaToLinear( max( acc.rgb, 0 ) ), saturate( acc.a ) );
 
 		// sky surfaces stand in for an infinitely distant sky, so scene fog leaves them alone
-		if ( g_bFogEnabled && !S_ID3_SKY )
+		if ( g_bFogEnabled && S_ID3_SURFACE != 2 )
 		{
 			Material fogMaterial = Material::Init( i.vPositionWithOffsetWs, i.vPositionSs );
-			#if S_ID3_BLEND == 2
+			if ( g_nId3Blend == 2 )
 				output.rgb *= Fog::Transmittance( fogMaterial.WorldPosition, i.vPositionSs.xy );
-			#elif S_ID3_BLEND == 0 || S_ID3_BLEND == 1 || S_ID3_BLEND == 4
+			else if ( g_nId3Blend == 0 || g_nId3Blend == 1 || g_nId3Blend == 4 )
 				output.rgb = Fog::Apply( fogMaterial.WorldPosition, i.vPositionSs.xy, output.rgb );
-			#endif
 		}
 		return output;
 	#endif

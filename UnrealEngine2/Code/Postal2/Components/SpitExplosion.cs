@@ -5,6 +5,8 @@ namespace UnrealEngine2.Postal2.Weapons;
 
 public sealed class SpitExplosion : Explosion
 {
+	[Property] public float Impulse { get; set; }
+
 	protected override void Apply( RadiusDamage blast )
 	{
 		var origin = WorldPosition;
@@ -25,12 +27,12 @@ public sealed class SpitExplosion : Explosion
 			if ( fraction <= 0 || (delta.LengthSquared > 0.01f && Scene.Trace.Ray( origin, point ).IgnoreGameObjectHierarchy( victim.GameObject )
 				.IgnoreGameObjectHierarchy( GameObject ).IgnoreDynamic().WithoutTags( "trigger" ).Run().Hit) ) continue;
 			var direction = (victim.GameObject.GetBounds().Center - origin).Normal;
-			var impulse = direction * (blast.PhysicsForceScale * fraction);
+			var impulse = direction * (Impulse * fraction);
 			var hit = new DamageInfo( blast.DamageAmount * fraction, blast.Attacker, GameObject )
 				{ Origin = origin, Position = point, Impulse = impulse };
 			hit.Tags.Add( "vomit" );
+			if ( victim.GetComponent<Rigidbody>() is { IsProxy: false, MotionEnabled: true } body ) body.ApplyImpulseAt( point, impulse );
 			((IDamageable)victim).OnDamage( hit );
-			if ( victim.IsValid() && victim.GetComponent<Rigidbody>() is { IsProxy: false } body ) body.ApplyImpulseAt( point, impulse );
 		}
 	}
 }

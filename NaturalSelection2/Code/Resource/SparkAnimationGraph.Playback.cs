@@ -47,7 +47,8 @@ internal sealed partial class SparkAnimationGraph
 					previous = previous with { Clip = -1 };
 					weight = 1;
 				}
-				output.Set( layer.Current, (float)(Current.Clip + 1) );
+				// Layers with no clips have no pose parameters in the compiled graph.
+				if ( !output.TrySet( layer.Current, (float)(Current.Clip + 1) ) ) return;
 				output.Set( layer.Time, Current.Seconds( time ) );
 				output.Set( layer.Weight, weight );
 				output.Set( layer.Previous, (float)(previous.Clip + 1) );

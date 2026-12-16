@@ -1,6 +1,5 @@
 using Sandbox;
 using Sandbox.Mapping;
-using Sandbox.ModelEditor.Nodes;
 using Sandbox.Mounting;
 using System;
 using System.Collections.Generic;
@@ -10,7 +9,7 @@ using KV = System.Collections.Generic.Dictionary<string, object>;
 namespace SourceEngine2.Base;
 
 // Only needed while building the scene. Resolve forward references before serialization.
-sealed partial class MapObjects( Content content, GameObject playerClip )
+sealed partial class MapObjects( GameObject playerClip )
 {
 	readonly Dictionary<string, GameObject> named = new( StringComparer.OrdinalIgnoreCase );
 	readonly List<(GameObject Child, string Parent)> children = [];
@@ -27,19 +26,6 @@ sealed partial class MapObjects( Content content, GameObject playerClip )
 	}
 
 	public void Network( GameObject go ) => networked.Add( go );
-
-	public void AddBreakPieces( Prop prop )
-	{
-		if ( prop.Model.GetData<ModelBreakPiece[]>() is not { Length: > 0 } pieces ) return;
-		string[] paths = null;
-		for ( int i = 0; i < pieces.Length; i++ )
-		{
-			if ( content.FindDependency( pieces[i].Model, ResourceType.Model ) is not { } path || path == pieces[i].Model ) continue;
-			paths ??= new string[pieces.Length];
-			paths[i] = path;
-		}
-		if ( paths is not null ) prop.GameObject.AddComponent<BreakPieces>().Paths = paths;
-	}
 
 	public void AddOutputs( MapLoader.ObjectEntry entity, object[] connections )
 	{

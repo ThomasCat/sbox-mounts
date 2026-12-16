@@ -44,6 +44,8 @@ public class GameMount : BaseGameMount
 		ShaderDefaults.Clear();
 	}
 
+	internal Color32[] InventoryIcons => field ??= Texture.Load( "mount://ns2/ns2/ui/inventory_icons.dds.vtex", false ).GetPixels();
+
 	internal BaseFileSystem FileSystem { get; private set; }
 
 	protected override void Initialize( InitializeContext context )
@@ -117,7 +119,17 @@ public class GameMount : BaseGameMount
 			context.Add( ResourceType.GameResource, $"sounds/{cue}.sound", new SparkSoundLoader( cue, 0 ) );
 		context.Add( ResourceType.GameResource, $"sounds/{Mac.PainSound}_impact.sound", new SparkSoundLoader( Mac.PainSound, 1 ) );
 		Marine.RegisterRifleSounds( context );
+		WeaponPrefab.Register( context );
 		foreach ( var cue in new[] { Marine.PistolSound, "marine/rifle/reload", "marine/pistol/reload",
+			"marine/rifle/draw", "marine/pistol/draw", "marine/axe/draw", "marine/shotgun/deploy",
+			"marine/flamethrower/draw", "marine/flamethrower/attack_start", "marine/welder/deploy", "marine/grenades/draw",
+			"marine/rifle/alt_swing", "marine/rifle/fire_grenade", "marine/rifle/explode", "marine/axe/attack",
+			"marine/hmg/hmg_fire_loop_w0_0", "marine/hmg/hmg_fire_loop_end_w0", "marine/hmg/hmg_reload",
+			"marine/flamethrower/attack_loop", "marine/flamethrower/attack_end", "marine/flamethrower/reload", "marine/welder/weld",
+			"marine/shotgun/fire", "marine/shotgun/start_reload", "marine/shotgun/load_shell", "marine/shotgun/end_reload",
+			"marine/grenade_launcher/reload_start", "marine/grenade_launcher/reload", "marine/grenade_launcher/reload_end",
+			"marine/grenades/pin", "marine/grenades/throw", "marine/grenades/cluster/primary_explode", "marine/grenades/cluster/secondary_explode",
+			"marine/grenades/pulse/explode", "marine/grenades/gas/explode", "marine/common/mine_drop", "marine/common/mine_explode",
 			"marine/pistol/idle_spin", "marine/pistol/idle_gangster", "marine/common/sprint_start", "marine/common/sprint_tired",
 			"marine/common/health", "marine/common/pickup_ammo", "marine/common/wound", "marine/common/wound_serious", "marine/common/spore_wound", "marine/common/death" } )
 			context.Add( ResourceType.GameResource, $"sounds/{cue}.sound", new SparkSoundLoader( cue ) );

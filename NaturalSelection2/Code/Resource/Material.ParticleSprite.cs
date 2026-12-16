@@ -4,13 +4,19 @@ namespace NS2;
 
 public partial class MaterialLoader
 {
+	internal string ParticleImage => Find( Properties, "emissiveMap" ).String ?? Find( Properties, "albedoMap" ).String;
+
+	// The sprite renderer samples the image directly, bypassing Spark's emissive glow shader.
+	internal float ParticleEmission => string.Equals( Find( Properties, "shader" ).String,
+		"cinematics/vfx_materials/Emissive_glow.surface_shader", StringComparison.OrdinalIgnoreCase ) ? 40 : 1;
+
 	sealed class ParticleSpriteLoader : ResourceLoader<GameMount>
 	{
 		protected override object Load()
 		{
 			var material = (MaterialLoader)Parent;
 			var properties = material.Properties;
-			var source = Find( properties, "emissiveMap" ).String ?? Find( properties, "albedoMap" ).String;
+			var source = material.ParticleImage;
 			if ( !GameMount.TryResolve( Host.FileSystem, source, out var path ) ) return null;
 
 			var count = (int)Find( properties, "numFrames" ).Number;
@@ -23,7 +29,10 @@ public partial class MaterialLoader
 
 			var width = BitConverter.ToInt32( bytes, 16 );
 			var height = BitConverter.ToInt32( bytes, 12 );
-			if ( width <= 0 || height <= 0 || count > 1024 || height % count != 0 ) return null;
+			if ( width <= 0 || height <= 0 ) return null;
+			// Some materials specify more frames than their strip contains.
+			if ( height % count != 0 && height > width && height % width == 0 ) count = height / width;
+			if ( count > 1024 || height % count != 0 ) return null;
 			var levels = new List<(int Offset, int Size)>();
 			int offset = 128;
 			int mipCount = Math.Max( 1, BitConverter.ToInt32( bytes, 28 ) );

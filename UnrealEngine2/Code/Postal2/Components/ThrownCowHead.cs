@@ -52,8 +52,11 @@ public sealed class ThrownCowHead : Component, Component.ICollisionListener, Com
 		if ( hit.Impulse is { } impulse && !impulse.IsNearZeroLength && !hit.Tags.Has( "bullet" ) && !hit.Tags.Has( "buckshot" ) && !hit.Tags.Has( "slash" ) )
 		{
 			settled = false;
-			Body.MotionEnabled = true;
-			Body.Velocity += impulse / Body.MassOverride;
+			if ( !Explosion.AlreadyPushed( Body, hit ) )
+			{
+				Body.MotionEnabled = true;
+				Body.ApplyImpulse( impulse );
+			}
 		}
 		if ( hit.Attacker.IsValid() )
 		{

@@ -158,7 +158,6 @@ internal sealed class StaticPropLighting( string name, string contentRoot, VtxFi
 			return cached;
 
 		var bindings = BakedShadowBindings?.Snapshot() ?? new SourceMaterialOverrides();
-		bindings.Features["F_SOURCE_PROP_LIGHTING"] = 1;
 		bindings.Integers["g_nSourcePropLighting"] = mode;
 		if ( mode == 2 )
 			bindings.Textures["g_tSourcePropLightmap"] = textures[key];

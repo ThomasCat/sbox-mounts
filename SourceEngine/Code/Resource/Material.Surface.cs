@@ -144,12 +144,14 @@ internal sealed partial class SourceMaterialBuilder
 		material.Set( "g_flSourceSeamlessScale", seamless );
 		animation.GetValueOrDefault().Bind( material, color );
 		if ( warp )
-			material.SetFeature( "F_SOURCE_UNLIT", unlit ? 1 : 0 );
+			material.Set( "g_bSourceUnlit", unlit );
 		material.SetFeature( "F_TRANSLUCENT", translucent || cloak ? 1 : 0 );
 		material.SetFeature( "F_ADDITIVE_BLEND", additive ? 1 : 0 );
 		material.SetFeature( "F_ALPHA_TEST", alphaTest ? 1 : 0 );
 		material.SetFeature( "F_RENDER_BACKFACES", parameters.Boolean( "$nocull" ) ? 1 : 0 );
 		material.SetFeature( "F_SOURCE_FRAMEBUFFER", framebuffer ? 1 : 0 );
+		material.Set( "g_bSourceFramebuffer", framebuffer );
+		material.Set( "g_bSourceAdditive", additive );
 
 		Bind( color, "g_tColor" );
 		Bind( normal, "g_tNormal", "g_flSourceHasNormal" );
@@ -183,7 +185,7 @@ internal sealed partial class SourceMaterialBuilder
 			alphaTest ? 1 : Alpha( color ), 0, Alpha( normal ), 0 ) );
 		material.Set( "g_flSourceDetailAlphaPresent", Alpha( detail ) );
 		alpha.Bind( material );
-		material.Set( "g_flSourceAlphaTestReference", Math.Clamp( parameters.Float( "$alphatestreference", 0.5f ), 0, 1 ) );
+		material.Set( "g_flSourceAlphaTestReference", alphaTest ? Math.Clamp( parameters.Float( "$alphatestreference", 0.5f ), 0, 1 ) : -1 );
 		material.Set( "g_flSourceUseBaseAlpha", !ownsAlpha && !blendTint && (!cloak || translucent || alphaTest) );
 		material.Set( "g_flSourceBlendTintByBaseAlpha", blendTint );
 		SetFloat( "g_flSourceBlendTintColorOverBase", "$blendtintcoloroverbase", 0 );

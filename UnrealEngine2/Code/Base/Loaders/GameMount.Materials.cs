@@ -1,5 +1,6 @@
 using Sandbox;
 using Sandbox.Mounting;
+using Sandbox.Rendering;
 using System.IO;
 using System.Collections.Generic;
 using UnrealEngine2.Formats;
@@ -8,6 +9,16 @@ namespace UnrealEngine2.Base;
 
 public abstract partial class GameMount
 {
+	internal static void SetCombiner( Material material, int mode )
+	{
+		material.SetFeature( "F_UE2_LAYERS", mode switch { 0 or 6 => 0, 3 => 2, _ => 1 } );
+		material.Set( "g_nCombiner", mode );
+	}
+
+	static int Combiner( Material material ) => (int)(material?.GetVector4( "g_nCombiner" ).x ?? 0);
+	static int AnimatedLayer( Material material ) => (int)(material?.GetVector4( "g_nAnimatedLayer" ).x ?? 0);
+	static int EnvironmentMode( Material material ) => (int)material.GetVector4( "g_nEnvironmentMode" ).x;
+
 	// Unreal identifies materials by class as well as package and object name.
 	static string MaterialFolder( string type ) => type == "Texture" ? "materials" : $"materials/{type}";
 	internal static string MaterialPath( string type, string path ) => $"{MaterialFolder( type )}/{path}";
@@ -75,8 +86,8 @@ public abstract partial class GameMount
 
 	static void SetDetail( Material material, Texture texture, float scale )
 	{
-		if ( material.ShaderName == EnvironmentShader ) material.SetFeature( "F_UE2_DETAIL", 1 );
-		else material.SetFeature( "F_UE2_COMBINER", 6 );
+		if ( material.ShaderName == EnvironmentShader ) material.Set( "g_bUseDetail", true );
+		else SetCombiner( material, 6 );
 		material.Set( "g_tUE2Detail", texture );
 		material.Set( "g_flDetailScale", scale );
 	}
@@ -129,13 +140,22 @@ public abstract partial class GameMount
 				? Texture.Load( Host.BitmapUri( package, detail, System.IO.Path.GetFileNameWithoutExtension( file ) ) ) : null;
 			var material = !masked && !animated && address == 0 && detailTexture is not { IsError: false } ? CreateLitBitmap( Path ) : Material.Create( Path, SurfaceShader );
 			if ( detailTexture is { IsError: false } ) SetDetail( material, detailTexture, detailScale );
-			if ( address != 0 ) material.SetFeature( "F_UE2_ADDRESS", address );
+			if ( address != 0 )
+			{
+				material.Attributes.Set( "UE2Clamped", true );
+				material.Attributes.Set( "UE2BitmapSampler", new SamplerState
+				{
+					Filter = FilterMode.Anisotropic,
+					AddressModeU = (address & 1) != 0 ? TextureAddressMode.Clamp : TextureAddressMode.Wrap,
+					AddressModeV = (address & 2) != 0 ? TextureAddressMode.Clamp : TextureAddressMode.Wrap
+				} );
+			}
 			if ( animated )
 			{
 				var sequence = UnrealTexture.ReadAnimation( stream, package, export, out int count, out int loop, Host.ReadImportedPalette );
 				var frames = Texture.CreateArray( sequence.Width, sequence.Height, count, PixelFormat( sequence.Format ) )
 					.WithMips( sequence.Levels ).WithData( sequence.Pixels ).WithStaticUsage().Finish();
-				material.SetFeature( "F_UE2_ANIMATED", 1 );
+				material.Set( "g_nAnimatedLayer", 1 );
 				material.Set( "g_tFrames", frames );
 				material.Set( "g_flFrameClock", (float)TextureAnimationFrame.Register( minRate, maxRate ) );
 				material.Set( "g_vFrameTiming", new Vector4( maxRate, count, loop, primeCount ) );
@@ -185,7 +205,7 @@ public abstract partial class GameMount
 			var source = Resolve( false, out var coords );
 			if ( source is null ) return null;
 			var material = source.CreateCopy( Path );
-			if ( source.GetFeature( "F_UE2_UV_MOTION" ) != 0 )
+			if ( source.GetVector4( "g_nUVMotion" ).x != 0 )
 			{
 				material.Set( "g_vMotionInput", new Vector4( coords.Scale.x, coords.Scale.y, coords.Offset.x, coords.Offset.y ) );
 				material.Set( "g_vMotionInputScroll", coords.Scroll );
@@ -410,7 +430,7 @@ public abstract partial class GameMount
 					? movingOpacity = Material.Load( Host.MaterialUri( package, shader.Opacity, owner ) )
 					: Host.ReadBitmapInput( package, shader.Opacity, owner, out opacityCoords );
 				if ( input?.GetTexture( "g_tColor" ) is not { IsError: false } alpha ) return null;
-				if ( input.GetFeature( "F_UE2_ANIMATED" ) != 0 || input.GetFeature( "F_UE2_ADDRESS" ) != 0 ) return null;
+				if ( AnimatedLayer( input ) != 0 || input.Attributes.GetBool( "UE2Clamped" ) ) return null;
 				opacity = alpha;
 			}
 
@@ -418,7 +438,7 @@ public abstract partial class GameMount
 			if ( shader.Specular == 0 )
 				material = BuildColor( shader, owner, source, image, separateOpacity );
 			else if ( package.ClassName( shader.Specular ) != "TexEnvMap" && shader.SelfIllumination == color && shader.SelfIlluminationMask == 0 && shader.SpecularityMask == 0
-				&& !shader.PerformLightingOnSpecularPass && source.GetFeature( "F_UE2_COMBINER" ) is 1 or 2 or 5
+				&& !shader.PerformLightingOnSpecularPass && Combiner( source ) is 1 or 2 or 5
 				&& Host.GetByPath( Host.MaterialUri( package, color, owner ) ) is CombinerMaterial combiner )
 			{
 				// The unmasked specular stage adds its bitmap to the unlit base color.
@@ -436,11 +456,11 @@ public abstract partial class GameMount
 			}
 			else if ( separateOpacity )
 			{
-				material.SetFeature( "F_UE2_OPACITY", 1 );
+				material.Set( "g_bUseOpacity", true );
 				material.Set( "g_tOpacity", opacity );
 				if ( movingOpacity is not null )
 				{
-					if ( material.GetFeature( "F_UE2_UV_MOTION" ) != 0 || !CopyBitmapMotion( movingOpacity, material, MotionInput.Opacity ) ) return null;
+					if ( material.GetVector4( "g_nUVMotion" ).x != 0 || !CopyBitmapMotion( movingOpacity, material, MotionInput.Opacity ) ) return null;
 				}
 				else
 				{
@@ -455,7 +475,7 @@ public abstract partial class GameMount
 				if ( detail is not { IsError: false } ) return null;
 				SetDetail( material, detail, shader.DetailScale );
 			}
-			else if ( material.ShaderName == EnvironmentShader && source.GetFeature( "F_UE2_COMBINER" ) == 6 )
+			else if ( material.ShaderName == EnvironmentShader && Combiner( source ) == 6 )
 			{
 				SetDetail( material, source.GetTexture( "g_tUE2Detail" ), source.GetVector4( "g_flDetailScale" ).x );
 			}
@@ -473,7 +493,7 @@ public abstract partial class GameMount
 			{
 				int reference = shader.SelfIlluminationMask;
 				var bitmap = package.ClassName( reference ) == "Texture" ? Host.LoadMaterial( package, reference, owner ) : null;
-				if ( bitmap?.GetFeature( "F_UE2_ANIMATED" ) == 1 )
+				if ( AnimatedLayer( bitmap ) == 1 )
 				{
 					mode = 4;
 					material.Set( "g_tIlluminationFrames", bitmap.GetTexture( "g_tFrames" ) );
@@ -495,10 +515,10 @@ public abstract partial class GameMount
 			var light = moving ? Material.Load( Host.MaterialUri( package, shader.SelfIllumination, owner ) )
 				: Host.ReadBitmapInput( package, shader.SelfIllumination, owner, out coords );
 			if ( light?.GetTexture( "g_tColor" ) is not { IsError: false } image
-				|| light.GetFeature( "F_UE2_ANIMATED" ) != 0 || light.GetFeature( "F_UE2_ADDRESS" ) != 0 ) return false;
+				|| AnimatedLayer( light ) != 0 || light.Attributes.GetBool( "UE2Clamped" ) ) return false;
 			material.Set( "g_bIlluminationTexture", true );
 			material.Set( "g_tIlluminationColor", image );
-			if ( moving ) return material.GetFeature( "F_UE2_UV_MOTION" ) == 0 && CopyBitmapMotion( light, material, MotionInput.Illumination );
+			if ( moving ) return material.GetVector4( "g_nUVMotion" ).x == 0 && CopyBitmapMotion( light, material, MotionInput.Illumination );
 			material.Set( "g_vIlluminationUV", new Vector4( coords.Scale.x, coords.Scale.y, coords.Offset.x, coords.Offset.y ) );
 			material.Set( "g_vIlluminationScroll", coords.Scroll );
 			return true;
@@ -517,13 +537,13 @@ public abstract partial class GameMount
 		{
 			if ( shader.Diffuse == 0 || shader.PerformLightingOnSpecularPass ) return null;
 			string input = package.ClassName( shader.Diffuse );
-			bool combined = input == "Combiner" && source.GetFeature( "F_UE2_COMBINER" ) is 1 or 7;
-			bool animated = source.GetFeature( "F_UE2_ANIMATED" ) != 0;
+			bool combined = input == "Combiner" && Combiner( source ) is 1 or 7;
+			bool animated = AnimatedLayer( source ) != 0;
 			if ( combined && animated ) return null;
 			if ( !combined && input is not ("Texture" or "ConstantColor" or "WetTexture" or "TexOscillator" or "TexRotator" or "TexPanner" or "TexScaler")
-				|| source.GetFeature( "F_UE2_ADDRESS" ) != 0
-				|| source.ShaderName == SurfaceShader && input != "Texture" && !combined && !animated && source.GetFeature( "F_UE2_UV_MOTION" ) == 0
-					&& source.GetFeature( "F_UE2_COMBINER" ) != 6 ) return null;
+				|| source.Attributes.GetBool( "UE2Clamped" )
+				|| source.ShaderName == SurfaceShader && input != "Texture" && !combined && !animated && source.GetVector4( "g_nUVMotion" ).x == 0
+					&& Combiner( source ) != 6 ) return null;
 			string specularType = package.ClassName( shader.Specular );
 			int mode = shader.SpecularityMask == 0 ? 1 : shader.SpecularityMask == shader.Diffuse ? 2 : 3;
 			if ( input is "TexPanner" or "TexScaler" &&
@@ -547,8 +567,8 @@ public abstract partial class GameMount
 			{
 				material = Material.Load( specularPath )?.CreateCopy( Path );
 				if ( material?.ShaderName != EnvironmentShader ) return null;
-				if ( material.GetFeature( "F_UE2_ENV_MODE" ) is not (4 or 5) || input != "Texture" || animated || shader.SelfIllumination != 0 ) return null;
-				material.SetFeature( "F_UE2_ENV_MODE", 6 );
+				if ( EnvironmentMode( material ) is not (4 or 5) || input != "Texture" || animated || shader.SelfIllumination != 0 ) return null;
+				material.Set( "g_nEnvironmentMode", 6 );
 				material.Set( "g_tBaseColor", diffuse );
 				material.Set( "g_tSpecularityMask", mask ?? (mode == 2 ? diffuse : Texture.White) );
 				return material;
@@ -557,7 +577,7 @@ public abstract partial class GameMount
 			{
 				var specular = Host.ReadBitmapInput( package, shader.Specular, owner, out var coords );
 				if ( specular?.GetTexture( "g_tColor" ) is not { IsError: false } bitmap
-					|| specular.GetFeature( "F_UE2_ANIMATED" ) != 0 || specular.GetFeature( "F_UE2_ADDRESS" ) != 0 ) return null;
+					|| AnimatedLayer( specular ) != 0 || specular.Attributes.GetBool( "UE2Clamped" ) ) return null;
 				material = Material.Create( Path, EnvironmentShader );
 				material.Set( "g_tEnvironment", bitmap );
 				material.Set( "g_bBitmapCoordinates", true );
@@ -568,15 +588,15 @@ public abstract partial class GameMount
 			{
 				if ( Host.GetByPath( Host.MaterialUri( package, shader.Diffuse, owner ) ) is not CombinerMaterial pair
 					|| !pair.ApplyDiffuse( material ) ) return null;
-				material.SetFeature( "F_UE2_DIFFUSE_INPUT", source.GetFeature( "F_UE2_COMBINER" ) == 7 ? 3 : 2 );
+				material.Set( "g_nDiffuseInput", Combiner( source ) == 7 ? 3 : 2 );
 			}
-			if ( !combined && source.GetFeature( "F_UE2_UV_MOTION" ) != 0 && !CopyBitmapMotion( source, material ) ) return null;
+			if ( !combined && source.GetVector4( "g_nUVMotion" ).x != 0 && !CopyBitmapMotion( source, material ) ) return null;
 			if ( animated )
 			{
-				material.SetFeature( "F_UE2_DIFFUSE_INPUT", 1 );
+				material.Set( "g_nDiffuseInput", 1 );
 				CopyFrameSequence( source, material );
 			}
-			material.SetFeature( "F_UE2_ENV_MODE", mode );
+			material.Set( "g_nEnvironmentMode", mode );
 			material.Set( "g_tColor", diffuse );
 			if ( mask is not null )
 			{

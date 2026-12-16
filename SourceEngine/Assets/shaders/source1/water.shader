@@ -4,9 +4,7 @@
 
 Mode( Forward );
 Mode( Depth, S_MODE_DEPTH );
-#include "sbox/common_features.slangh"
-Feature( F_SOURCE_WATER, 0..1, "Source 1" );
-Feature( F_SOURCE_ALPHA_SINE, 0..1, "Source 1" );
+Feature( F_RENDER_BACKFACES, 0..1, "Rendering" );
 Feature( F_SOURCE_PROXIES, 0..1, "Source 1" );
 Feature( F_SOURCE_TEXTURE_ANIMATION, 0..1, "Source 1" );
 
@@ -41,7 +39,6 @@ struct PixelInput
 #endif
 
 #if ( PROGRAM == VFX_PROGRAM_PS )
-StaticCombo( S_SOURCE_WATER, F_SOURCE_WATER, Sys( ALL ) );
 DynamicCombo( D_SKYBOX, 0..1, Sys( PC ) );
 #define DEPTH_STATE_ALREADY_SET 1
 #define BLEND_MODE_ALREADY_SET 1
@@ -55,7 +52,7 @@ BoolAttribute( bWantsFBCopyTexture, true );
 RenderState( DepthEnable, true );
 RenderState( DepthFunc, GREATER_EQUAL );
 // The expensive water pass (or unblended cheap pass) writes the surface depth in GMod.
-RenderState( DepthWriteEnable, S_SOURCE_WATER != 0 );
+RenderState( DepthWriteEnable, true );
 RenderState( BlendEnable, true );
 RenderState( SrcBlend, ONE );
 RenderState( DstBlend, ZERO );
@@ -85,12 +82,8 @@ CreateInputTextureCube( SourceEnvCube, Srgb, 8, "None", "_cube", "Source 1", Def
 #endif
 Texture2D g_tNormal2 < Channel( RGBA, Box( SourceNormal2 ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >;
 Texture2D g_tSourceTint < Channel( RGBA, Box( SourceTint ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
-#if S_SOURCE_WATER
-	// GMod's water shaders sample envmaps without an sRGB read, including cheap water.
-	CreateTextureCube( g_tSourceEnvCube ) < Channel( RGBA, Box( SourceEnvCube ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
-#else
-	CreateTextureCube( g_tSourceEnvCube ) < Channel( RGBA, Box( SourceEnvCube ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( true ); >;
-#endif
+// GMod's water shaders sample envmaps without an sRGB read, including cheap water.
+CreateTextureCube( g_tSourceEnvCube ) < Channel( RGBA, Box( SourceEnvCube ), Srgb ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
 
 float3 g_vSourceNormalTransformU < Default3( 1, 0, 0 ); >;
 float3 g_vSourceNormalTransformV < Default3( 0, 1, 0 ); >;
@@ -110,7 +103,6 @@ float g_flSourceHasNormal2 < Default( 0 ); >;
 float g_flSourceHasTint < Default( 0 ); >;
 float g_flSourceHasEnvCube < Default( 0 ); >;
 float g_flSourceSceneReflection < Default( 0 ); >;
-float g_flSourceEnvAlphaMask < Default( 0 ); >;
 float g_flSourceFresnel < Default( 1 ); >;
 float g_flSourceAboveWater < Default( 1 ); >;
 float g_flSourceCheapWater < Default( 0 ); >;
@@ -129,9 +121,7 @@ bool SourceCheapWater()
 
 float SourceCheapWaterFade( float distanceToEye )
 {
-	// water.cpp uploads reciprocal range and start/range separately. A zero
-	// range (gm_fork authors 0,0) produces NaN in watercheap_ps2x; D3D9's
-	// saturate maps that to zero. Keep Fresnel instead of forcing full reflection.
+	// A zero fade range keeps the Fresnel term without forcing full reflection.
 	float range = g_vSourceCheapWaterDistances.y - g_vSourceCheapWaterDistances.x;
 	if ( range == 0 ) return 0;
 	return saturate( (distanceToEye - g_vSourceCheapWaterDistances.x) / range );
@@ -163,13 +153,11 @@ float4 SourceWaterNormal( float2 uv, float2 rawUv, float frame )
 
 float4 SourceSampleScene( float2 position )
 {
-	#if S_SOURCE_WATER
-		if ( g_bSourceWaterHasRefraction )
-		{
-			float2 captureUv = g_vSourceWaterRefractionViewport.xy + saturate( CalculateViewportUv( position ) ) * g_vSourceWaterRefractionViewport.zw;
-			return Bindless::GetTexture2D( g_nSourceWaterRefraction ).SampleLevel( g_sSourceClamp, captureUv, 0 );
-		}
-	#endif
+	if ( g_bSourceWaterHasRefraction )
+	{
+		float2 captureUv = g_vSourceWaterRefractionViewport.xy + saturate( CalculateViewportUv( position ) ) * g_vSourceWaterRefractionViewport.zw;
+		return Bindless::GetTexture2D( g_nSourceWaterRefraction ).SampleLevel( g_sSourceClamp, captureUv, 0 );
+	}
 	float2 uv = saturate( CalculateViewportUv( position ) ) * g_vFrameBufferCopyInvSizeAndUvScale.zw;
 	return float4( g_tSourceScene.SampleLevel( g_sSourceClamp, uv, 0 ).rgb, 1 );
 }
@@ -203,13 +191,8 @@ float SourceWaterDepth( float2 position, float waterHeight, float capturedAlpha 
 
 float3 SampleSurfaceNormal( PixelInput i, float2 uv, out float4 normalSample )
 {
-	#if S_SOURCE_WATER
-		normalSample = SourceWaterNormal( uv, i.vTextureCoords.xy, i.flSourceFrame );
-		float3 normalTs = normalSample.xyz * 2 - 1;
-	#else
-		normalSample = g_tNormal.Sample( g_sNormal, SourceFrameUv( uv + g_vSourceNormalLayerScroll.xy * g_flTime, i.flSourceFrame ) );
-		float3 normalTs = normalize( normalSample.xyz * 2 - 1 );
-	#endif
+	normalSample = SourceWaterNormal( uv, i.vTextureCoords.xy, i.flSourceFrame );
+	float3 normalTs = normalSample.xyz * 2 - 1;
 	if ( g_flSourceHasNormal2 > 0.5 )
 	{
 		float3 second = g_tNormal2.Sample( g_sNormal2, uv + g_vSourceNormalLayerScroll.zw * g_flTime ).xyz * 2 - 1;
@@ -218,7 +201,6 @@ float3 SampleSurfaceNormal( PixelInput i, float2 uv, out float4 normalSample )
 	return normalTs;
 }
 
-#if S_SOURCE_WATER
 float3 CheapWaterColor( PixelInput i )
 {
 	float4 sampleValue;
@@ -237,15 +219,12 @@ float3 CheapWaterColor( PixelInput i )
 	if ( g_bFogEnabled && g_flSourceAboveWater > 0.5 ) color = Fog::Apply( position, i.vPositionSs.xy, color );
 	return color;
 }
-#endif
 
 [shader( "pixel" )] ForwardOutput MainPs( PixelInput i )
 {
-	#if S_SOURCE_WATER
-		#if !S_MODE_DEPTH
+	#if !S_MODE_DEPTH
 		if ( SourceCheapWater() )
 			return ForwardOut( float4( CheapWaterColor( i ), 1 ), 0 );
-		#endif
 	#endif
 	float2 uv = SourceUv( i.vTextureCoords.xy, g_vSourceNormalTransformU, g_vSourceNormalTransformV, g_vSourceNormalScroll, i.flSourceFrame );
 	float4 normalSample;
@@ -257,22 +236,15 @@ float3 CheapWaterColor( PixelInput i )
 	#else
 	float alpha = saturate( i.flSourceAlpha );
 	float3 positionWs = i.vPositionWithOffsetWs + g_vHighPrecisionLightingOffsetWs.xyz;
-	float3 perturbation = Vector3WsToVs( normalTs.x * i.vTangentUWs + normalTs.y * i.vTangentVWs );
-	float2 offset = float2( perturbation.x, -perturbation.y ) * g_flSourceRefractAmount * alpha;
-	float unwarpedWaterDepth = 1;
-	#if S_SOURCE_WATER
-		float capturedAlpha = g_bSourceWaterHasRefraction ? SourceSampleScene( i.vPositionSs.xy ).a : 1;
-		unwarpedWaterDepth = SourceWaterDepth( i.vPositionSs.xy, positionWs.z, capturedAlpha );
-		offset = normalTs.xy * normalSample.a * g_flSourceRefractAmount * alpha;
-		if ( g_flSourceBlurRefract < 0.5 )
-			offset *= unwarpedWaterDepth;
-		alpha *= saturate( g_flSourceWaterBlend );
-	#endif
+	float capturedAlpha = g_bSourceWaterHasRefraction ? SourceSampleScene( i.vPositionSs.xy ).a : 1;
+	float unwarpedWaterDepth = SourceWaterDepth( i.vPositionSs.xy, positionWs.z, capturedAlpha );
+	float2 offset = normalTs.xy * normalSample.a * g_flSourceRefractAmount * alpha;
+	if ( g_flSourceBlurRefract < 0.5 )
+		offset *= unwarpedWaterDepth;
+	alpha *= saturate( g_flSourceWaterBlend );
 	float2 distortedPosition = i.vPositionSs.xy + offset / g_vInvViewportSize;
 	float surfaceDepth = Depth::Linearize( Depth::Normalize( i.vPositionSs.z ), i.vPositionSs.xy );
-	#if S_SOURCE_WATER
-		if ( !g_bSourceWaterHasRefraction )
-	#endif
+	if ( !g_bSourceWaterHasRefraction )
 	{
 		if ( SourceSceneDepth( distortedPosition ) < surfaceDepth )
 			distortedPosition = i.vPositionSs.xy;
@@ -281,27 +253,23 @@ float3 CheapWaterColor( PixelInput i )
 	float4 receiver = SourceSampleScene( distortedPosition );
 	float3 scene = receiver.rgb;
 	float3 tint = 1;
-	#if S_SOURCE_WATER
-		float waterDepth = SourceWaterDepth( distortedPosition, positionWs.z, receiver.a );
-		if ( g_flSourceBlurRefract > 0.5 )
-		{
-			scene = 0;
-			waterDepth = 0;
-			for ( int x = -2; x <= 2; x++ )
-				for ( int y = -2; y <= 2; y++ )
-				{
-					float2 samplePosition = distortedPosition + float2( x, y ) * 0.005 / g_vInvViewportSize;
-					float4 sampleColor = SourceSampleScene( samplePosition );
-					scene += sampleColor.rgb;
-					waterDepth += SourceWaterDepth( samplePosition, positionWs.z, sampleColor.a );
-				}
-			tint = g_vSourceRefractTint;
-			scene /= 25;
-			waterDepth /= 25;
-		}
-	#else
+	float waterDepth = SourceWaterDepth( distortedPosition, positionWs.z, receiver.a );
+	if ( g_flSourceBlurRefract > 0.5 )
+	{
+		scene = 0;
+		waterDepth = 0;
+		for ( int x = -2; x <= 2; x++ )
+			for ( int y = -2; y <= 2; y++ )
+			{
+				float2 samplePosition = distortedPosition + float2( x, y ) * 0.005 / g_vInvViewportSize;
+				float4 sampleColor = SourceSampleScene( samplePosition );
+				scene += sampleColor.rgb;
+				waterDepth += SourceWaterDepth( samplePosition, positionWs.z, sampleColor.a );
+			}
 		tint = g_vSourceRefractTint;
-	#endif
+		scene /= 25;
+		waterDepth /= 25;
+	}
 	if ( g_flSourceBlur > 0 )
 	{
 		float blur = min( g_flSourceBlur, 8 );
@@ -314,41 +282,25 @@ float3 CheapWaterColor( PixelInput i )
 	if ( g_flSourceHasTint > 0.5 )
 		tint *= g_tSourceTint.Sample( g_sSourceTint, uv ).rgb;
 	float3 color = scene * tint;
-	#if !S_SOURCE_WATER
-		if ( g_bFogEnabled )
-			color += Fog::Apply( positionWs, i.vPositionSs.xy, float3( 0, 0, 0 ) ) * (1 - tint);
-	#endif
 
-	#if S_SOURCE_WATER
-		float fog = g_flSourceAboveWater > 0.5 ? saturate( waterDepth - 0.05 )
-			: saturate( (surfaceDepth - g_flSourceFogStart) / max( g_flSourceFogEnd - g_flSourceFogStart, 0.001 ) );
-		color = lerp( color, g_vSourceFogColor, fog );
-	#endif
+	float fog = g_flSourceAboveWater > 0.5 ? saturate( waterDepth - 0.05 )
+		: saturate( (surfaceDepth - g_flSourceFogStart) / max( g_flSourceFogEnd - g_flSourceFogStart, 0.001 ) );
+	color = lerp( color, g_vSourceFogColor, fog );
 
-	bool planarReflection = false;
-	#if S_SOURCE_WATER
-		planarReflection = g_bSourceWaterHasReflection;
-	#endif
+	bool planarReflection = g_bSourceWaterHasReflection;
 	if ( planarReflection || g_flSourceHasEnvCube > 0.5 || g_flSourceSceneReflection > 0.5 )
 	{
-
 		float3 view = normalize( g_vCameraPositionWs.xyz - positionWs );
-		#if S_SOURCE_WATER
-			// watercheap_vs20 deliberately ignores BUMPTRANSFORM. Its overlay
-			// samples a separate normal from the expensive refraction pass.
-			float3 cheapNormalWs = normalWs;
-			if ( !planarReflection )
-			{
-				float3 cheapNormalTs = SourceWaterNormal( i.vTextureCoords.xy, i.vTextureCoords.xy, i.flSourceFrame ).xyz * 2 - 1;
-				cheapNormalWs = cheapNormalTs.x * i.vTangentUWs + cheapNormalTs.y * i.vTangentVWs + cheapNormalTs.z * i.vNormalWs;
-			}
-		#endif
-		float fresnel = lerp( 1, 0.02 + 0.98 * pow( 1 - saturate( dot( view, normalWs ) ), 5 ), g_flSourceFresnel );
-		#if S_SOURCE_WATER
-			float3 viewTs = float3( dot( view, i.vTangentUWs ), dot( view, i.vTangentVWs ), dot( view, i.vNormalWs ) );
-			fresnel = pow( 1 - saturate( dot( viewTs, normalTs ) ), 5 );
-			fresnel *= saturate( (waterDepth - 0.05) * 20 );
-		#endif
+		// The cheap overlay samples the normal without the bump transform.
+		float3 cheapNormalWs = normalWs;
+		if ( !planarReflection )
+		{
+			float3 cheapNormalTs = SourceWaterNormal( i.vTextureCoords.xy, i.vTextureCoords.xy, i.flSourceFrame ).xyz * 2 - 1;
+			cheapNormalWs = cheapNormalTs.x * i.vTangentUWs + cheapNormalTs.y * i.vTangentVWs + cheapNormalTs.z * i.vNormalWs;
+		}
+		float3 viewTs = float3( dot( view, i.vTangentUWs ), dot( view, i.vTangentVWs ), dot( view, i.vNormalWs ) );
+		float fresnel = pow( 1 - saturate( dot( viewTs, normalTs ) ), 5 );
+		fresnel *= saturate( (waterDepth - 0.05) * 20 );
 		float3 reflection;
 		if ( planarReflection )
 		{
@@ -361,60 +313,37 @@ float3 CheapWaterColor( PixelInput i )
 		}
 		else if ( g_flSourceHasEnvCube > 0.5 )
 		{
-			#if S_SOURCE_WATER
-				float3 direction = 2 * dot( cheapNormalWs, view ) * cheapNormalWs - dot( cheapNormalWs, cheapNormalWs ) * view;
-				reflection = g_tSourceEnvCube.Sample( g_sSourceCube, direction ).rgb;
-			#else
-				reflection = g_tSourceEnvCube.SampleLevel( g_sSourceCube, reflect( -view, normalWs ), 0 ).rgb;
-			#endif
+			float3 direction = 2 * dot( cheapNormalWs, view ) * cheapNormalWs - dot( cheapNormalWs, cheapNormalWs ) * view;
+			reflection = g_tSourceEnvCube.Sample( g_sSourceCube, direction ).rgb;
 		}
 		else
 		{
-			#if S_SOURCE_WATER
-				reflection = EnvMap::From( positionWs, i.vPositionSs, normalize( cheapNormalWs ), float2( 0.02, 0.02 ) );
-			#else
-				reflection = EnvMap::From( positionWs, i.vPositionSs, normalWs, float2( 0.02, 0.02 ) );
-			#endif
+			reflection = EnvMap::From( positionWs, i.vPositionSs, normalize( cheapNormalWs ), float2( 0.02, 0.02 ) );
 		}
-		#if S_SOURCE_WATER
-			if ( !planarReflection )
+		if ( !planarReflection )
+		{
+			// GMod overlays cheap reflections on refract-only water. Its distance
+			// alpha is additive with Fresnel, then faded at the shoreline.
+			float distanceToEye = length( g_vCameraPositionWs.xyz - positionWs );
+			float transition = SourceCheapWaterFade( distanceToEye );
+			float cheapFresnel = SourceCheapWaterFresnel( view, cheapNormalWs );
+			fresnel = saturate( cheapFresnel + transition ) * saturate( (unwarpedWaterDepth - 0.05) * 20 );
+			reflection *= g_vSourceCheapReflectTint;
+			if ( g_bSourceWaterSSR && g_bSourceWaterHasRefraction )
 			{
-				// GMod overlays DrawCheapWater on refract-only water. Its distance
-				// alpha is additive with Fresnel, then faded at the shoreline.
-				float distanceToEye = length( g_vCameraPositionWs.xyz - positionWs );
-				float transition = SourceCheapWaterFade( distanceToEye );
-				float cheapFresnel = SourceCheapWaterFresnel( view, cheapNormalWs );
-				fresnel = saturate( cheapFresnel + transition ) * saturate( (unwarpedWaterDepth - 0.05) * 20 );
-				reflection *= g_vSourceCheapReflectTint;
-				if ( g_bSourceWaterSSR && g_bSourceWaterHasRefraction )
-				{
-					float4 screen = DynamicReflections::Sample( i.vPositionSs.xy - g_vViewportOffset, sqrt( waterRoughness ) );
-					reflection = lerp( reflection, screen.rgb * g_vSourceReflectTint, saturate( screen.a ) );
-				}
+				float4 screen = DynamicReflections::Sample( i.vPositionSs.xy - g_vViewportOffset, sqrt( waterRoughness ) );
+				reflection = lerp( reflection, screen.rgb * g_vSourceReflectTint, saturate( screen.a ) );
 			}
-			else
-				reflection *= g_vSourceReflectTint;
-		#else
+		}
+		else
 			reflection *= g_vSourceReflectTint;
-		#endif
-		#if !S_SOURCE_WATER
-			if ( g_bFogEnabled )
-				reflection = Fog::Apply( positionWs, i.vPositionSs.xy, reflection );
-		#endif
-		float reflectionMask = lerp( 1, normalSample.a, g_flSourceEnvAlphaMask );
-		#if S_SOURCE_WATER
-			color = lerp( color, reflection, saturate( fresnel ) );
-		#else
-			color = lerp( color, reflection, saturate( fresnel * g_flSourceReflectAmount * reflectionMask ) );
-		#endif
+		color = lerp( color, reflection, saturate( fresnel ) );
 	}
 
-	#if S_SOURCE_WATER
-		// The underside already applies eye-to-surface water fog above. GMod's
-		// water shader doesn't apply the camera's height fog a second time.
-		if ( g_bFogEnabled && g_flSourceAboveWater > 0.5 )
-			color = Fog::Apply( positionWs, i.vPositionSs.xy, color );
-	#endif
+	// The underside already applies eye-to-surface water fog above. GMod's
+	// water shader doesn't apply the camera's height fog a second time.
+	if ( g_bFogEnabled && g_flSourceAboveWater > 0.5 )
+		color = Fog::Apply( positionWs, i.vPositionSs.xy, color );
 
 	float2 screenUv = saturate( CalculateViewportUv( i.vPositionSs.xy ) ) * g_vFrameBufferCopyInvSizeAndUvScale.zw;
 	float3 background = g_tSourceScene.SampleLevel( g_sSourceClamp, screenUv, 0 ).rgb;

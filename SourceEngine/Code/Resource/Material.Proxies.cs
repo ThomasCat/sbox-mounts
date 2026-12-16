@@ -23,7 +23,6 @@ internal sealed partial class SourceMaterialBuilder
 		public void Bind( Material material )
 		{
 			material.Set( "g_flSourceAlpha", Value );
-			material.SetFeature( "F_SOURCE_ALPHA_SINE", Sine.HasValue ? 1 : 0 );
 			if ( Sine is { } wave )
 				material.Set( "g_vSourceAlphaSine", wave );
 		}

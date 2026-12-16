@@ -51,7 +51,7 @@ partial class MapLoader
 
 			var tangent = new Vector3( texInfo.TextureVecsS.x, texInfo.TextureVecsS.y, texInfo.TextureVecsS.z ).Normal;
 			var projection = new FaceProjection( texInfo, materialGroup.MappingSize, surface );
-			if ( modelIndex == 0 && materialGroup.Material.ShaderName == "shaders/source1/water.shader" && materialGroup.Material.GetFeature( "F_SOURCE_WATER" ) != 0 )
+			if ( modelIndex == 0 && materialGroup.Material.ShaderName == "shaders/source1/water.shader" )
 			{
 				var plane = bsp.Planes[face.PlaneNum];
 				if ( MathF.Abs( plane.Normal.z ) > 0.9999f && face.DispInfo == -1 )

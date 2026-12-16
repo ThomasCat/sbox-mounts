@@ -49,7 +49,7 @@ public sealed class SourceWater : Component, Component.ExecuteInEditor
 			_surfaceModel = Renderer.Model;
 			_opaqueSurface = _surfaceModel.IsValid() && _surfaceModel.Materials.All( m =>
 				m.GetVector4( "g_flSourceAlpha" ).x >= 1 && m.GetVector4( "g_flSourceWaterBlend" ).x >= 1 &&
-				m.GetFeature( "F_SOURCE_ALPHA_SINE" ) == 0 && m.GetFeature( "F_SOURCE_PROXIES" ) == 0 );
+				m.GetVector4( "g_vSourceAlphaSine" ).x == 0 && m.GetFeature( "F_SOURCE_PROXIES" ) == 0 );
 		}
 
 		SetOpaquePass( PrepareCaptures() && _opaqueSurface );

@@ -3,7 +3,8 @@
 #include "sbox/pass.slangh"
 
 Mode( Forward );
-#include "sbox/common_features.slangh"
+Feature( F_RENDER_BACKFACES, 0..1, "Rendering" );
+Feature( F_ADDITIVE_BLEND, 0..1, "Blending" );
 Feature( F_TRANSLUCENT, 0..1, "Blending" );
 Feature( F_SOURCE_PROXIES, 0..1, "Source 1" );
 
@@ -38,21 +39,15 @@ float3 g_vSourceBaseScroll < Default3( 0, 0, 1 ); >;
 #endif
 
 #if ( PROGRAM == VFX_PROGRAM_PS )
-StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
-StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
-StaticCombo( S_ADDITIVE_BLEND, F_ADDITIVE_BLEND, Sys( ALL ) );
+#define S_TRANSLUCENT 1
 #define BLEND_MODE_ALREADY_SET 1
 #include "sbox/pixel.slangh"
 
 RenderState( DepthWriteEnable, false );
 RenderState( BlendEnable, true );
-#if S_ADDITIVE_BLEND
-	RenderState( SrcBlend, ONE );
-	RenderState( DstBlend, ONE );
-#else
-	RenderState( SrcBlend, SRC_ALPHA );
-	RenderState( DstBlend, INV_SRC_ALPHA );
-#endif
+RenderState( SrcBlend, F_ADDITIVE_BLEND ? ONE : SRC_ALPHA );
+RenderState( DstBlend, F_ADDITIVE_BLEND ? ONE : INV_SRC_ALPHA );
+RenderState( CullMode, F_RENDER_BACKFACES ? NONE : BACK );
 BoolAttribute( DoNotCastShadows, true );
 CreateInputTexture2D( Cloud, Srgb, 8, "None", "_color", "Source 1", Default4( 1, 1, 1, 1 ) );
 CreateInputTexture2D( Mask, Srgb, 8, "None", "_mask", "Source 1", Default4( 1, 1, 1, 1 ) );

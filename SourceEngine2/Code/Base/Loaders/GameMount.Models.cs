@@ -48,10 +48,12 @@ abstract partial class GameMount
 			skin = model.GetMaterialGroupName( group );
 		}
 
-		var health = entity.GetValue( "health", model.Data.Health );
+		var health = entity.GetValue<float>( "health" );
+		if ( health <= 0 ) health = model.Data.Health;
 		if ( (type is "prop_dynamic" or "prop_dynamic_override") && health > 0 && solid ) breakable = true;
 		var parented = !string.IsNullOrEmpty( entity.ParentName );
 		var frozen = entity.GetValue<bool>( "static" ) || (flags & (type == "func_physbox" ? 32768 : 2)) != 0;
+		if ( physics && frozen && !parented && health > 0 ) breakable = true;
 		if ( (breakable || (physics && !parented && !frozen)) && model.Physics is not null )
 		{
 			objects.Network( go );
@@ -68,7 +70,6 @@ abstract partial class GameMount
 				go.Network.SetOrphanedMode( NetworkOrphaned.ClearOwner );
 				go.Network.SetOwnerTransfer( OwnerTransfer.Takeover );
 			}
-			if ( prop.Health > 0 ) objects.AddBreakPieces( prop );
 			prop.Enabled = true;
 			if ( model.BoneCount > 0 && FindAnimation( model, entity ) is { } graph )
 				go.AddComponent<PropAnimation>().Initial = graph;

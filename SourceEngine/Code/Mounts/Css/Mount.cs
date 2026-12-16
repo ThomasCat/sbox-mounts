@@ -100,7 +100,7 @@ public sealed class Mount : SourceGameMount
 		return sources;
 	}
 
-	// Match the standalone archives, then load Garry's Mod's loose shared prop definitions.
+	// Match the standalone archives, then load Garry's Mod's loose shared scripts.
 	private static IEnumerable<ContentSource> GarrysModArchives( BaseFileSystem garrysMod )
 	{
 		const string content = "sourceengine/content_cstrike_dir.vpk";
@@ -108,9 +108,9 @@ public sealed class Mount : SourceGameMount
 			return [];
 		var sources = GarrysMod.Mount.SharedArchives( garrysMod ).Prepend( new ContentSource( garrysMod, content, true ) ).ToList();
 		const string scripts = "sourceengine/scripts";
-		const string propData = $"{scripts}/propdata.txt";
-		if ( garrysMod.FileExists( propData ) )
-			sources.Add( new( garrysMod, scripts, false, Recursive: false, Prefix: "scripts/", Files: [propData] ) );
+		var files = new[] { $"{scripts}/propdata.txt", $"{scripts}/soundmixers.txt" }.Where( garrysMod.FileExists ).ToArray();
+		if ( files.Length > 0 )
+			sources.Add( new( garrysMod, scripts, false, Recursive: false, Prefix: "scripts/", Files: files ) );
 		return sources;
 	}
 

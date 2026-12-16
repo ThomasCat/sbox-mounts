@@ -34,6 +34,8 @@ internal sealed partial class SourceMaterialBuilder
 		animation.GetValueOrDefault().Bind( material, color );
 		material.SetFeature( "F_TRANSLUCENT", blended || additive ? 1 : 0 );
 		material.SetFeature( "F_SOURCE_ALPHA_BLEND", blended ? 1 : 0 );
+		material.Set( "g_bSourceAlphaBlend", blended );
+		material.Set( "g_bSourceAdditive", additive );
 		material.SetFeature( "F_ADDITIVE_BLEND", additive ? 1 : 0 );
 		material.SetFeature( "F_SOURCE_ALPHA_WRITE", writeAlpha ? 1 : 0 );
 		material.SetFeature( "F_SOURCE_IGNORE_Z", parameters.Boolean( "$ignorez" ) ? 1 : 0 );

@@ -53,6 +53,10 @@ public sealed partial class Mount : SourceGameMount
 		_ => []
 	};
 
+	// Half-Life: Source shares this install folder. Its packed scripts would override HL2's loose files.
+	private protected override bool IncludeContentDirectory( string folder ) =>
+		!folder.Equals( "hl1", StringComparison.OrdinalIgnoreCase ) && !folder.StartsWith( "hl1_", StringComparison.OrdinalIgnoreCase );
+
 	private protected override IEnumerable<ContentSource> FindContent( InitializeContext context ) =>
 		FindContent( context.GetFileSystem( AppId ), context.GetFileSystem( GarrysMod.Mount.SteamId ) );
 

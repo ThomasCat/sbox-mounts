@@ -65,4 +65,9 @@ public class Explosion : Component
 	}
 
 	protected virtual void Apply( RadiusDamage blast ) => blast.Apply();
+
+	// RadiusDamage and SpitExplosion push moving bodies before OnDamage.
+	// A projectile with motion disabled still needs the impulse when it wakes up.
+	internal static bool AlreadyPushed( Rigidbody body, in DamageInfo hit ) =>
+		body.MotionEnabled && (hit.Tags.Has( "blast" ) || hit.Tags.Has( "explosion" ) || hit.Tags.Has( "vomit" ));
 }
