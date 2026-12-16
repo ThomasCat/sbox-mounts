@@ -26,8 +26,16 @@ float3 ToStored( float3 c ) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow( m
 /// </summary>
 float3 Mirrored( float4 env, float3 specular, float VdotN )
 {
-	return specular * specular * lerp( env.x, env.y, pow( abs( 1 - abs( VdotN ) ), env.z ) );
+	return specular * specular * lerp( env.x, env.y, pow( max( abs( 1 - abs( VdotN ) ), 0.00001 ), env.z ) );
 }
+
+/// <summary>
+/// What a probe gives, to the power a material sets for it. Never quite black: black to the power of nothing, which is
+/// what a material with no specular map sets, is not a number, and no surface times that is black again. Where a probe
+/// had a black side (a dark room, a night sky) such surfaces came out full white for as far as they reflected that side,
+/// and cyan where only its green and blue were black.
+/// </summary>
+float3 Raised( float3 probe, float power ) { return pow( max( probe, 0.00001 ), power ); }
 
 /// <summary>What light that lies on top of a surface is scaled by for the blend by its opacity to leave it whole.</summary>
 float OverBlend( float opacity ) { return opacity > 0.004 ? 1 / max( opacity, 0.02 ) : 0; }

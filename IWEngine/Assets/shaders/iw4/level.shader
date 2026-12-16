@@ -169,7 +169,7 @@ float3 LevelLight( float3 albedo, float4 specular, float2 bump, float3 world, fl
 	if ( g_flHasProbe > 0.5 )
 	{
 		float3 probe = g_tProbe.SampleLevel( g_sCube, R, max( 6 - 8 * specular.a, 0 ) ).rgb;
-		reflected += pow( max( probe, 0 ), env.w );
+		reflected += Raised( probe, env.w );
 	}
 	return albedo * albedo * diffuse + Mirrored( env, specular.rgb, VdotN ) * reflected * shown * OverBlend( opacity );
 }

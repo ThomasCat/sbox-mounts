@@ -297,7 +297,7 @@ float2 WaterSlope( float2 position, float time )
 		float3 around = saturate( EnvMap::From( world, i.vPositionSs, m.Normal, blur * blur ) );
 		float VdotN = dot( normalize( i.vPositionWithOffsetWs.xyz ), m.Normal );
 		// the probe is in linear light already, the square of what the game raises to the material's power
-		float3 mirrored = Mirrored( g_vEnvMapParms, specularStored.rgb, VdotN ) * pow( around, g_vEnvMapParms.w * 0.5 );
+		float3 mirrored = Mirrored( g_vEnvMapParms, specularStored.rgb, VdotN ) * Raised( around, g_vEnvMapParms.w * 0.5 );
 		shaded.rgb += mirrored * OverBlend( m.Opacity ) * saturate( Fog::Transmittance( world, i.vPositionSs.xy ) );
 	}
 	return shaded;
