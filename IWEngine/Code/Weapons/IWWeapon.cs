@@ -404,7 +404,7 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 	{
 		if ( !ViewModel.IsValid() ) return;
 		float t = Smooth( Aim );
-		var raised = Info is { } info ? new Transform( info.AimPosition * t, Rotation.Slerp( Rotation.Identity, info.AimRotation, t ) ) : global::Transform.Zero;
+		var raised = Info is { } info ? new Transform( Vector3.Lerp( info.Hip.Position, info.Aimed.Position, t ), Rotation.Slerp( info.Hip.Rotation, info.Aimed.Rotation, t ) ) : global::Transform.Zero;
 
 		// the animation turns the view against the gun, so the gun stays where it was
 		var steady = new Transform( view.Position, view.Rotation * _sway.Inverse );
@@ -423,6 +423,8 @@ public sealed partial class IWWeapon : BaseCombatWeapon
 		if ( data.Thrown is not null ) { DrawThrowMark( data ); return; }
 		if ( data.Launched is not null && Aim < 1 && !CrosshairAway ) DrawMiddleMark( data );
 		if ( !Scene.Camera.IsValid() || Aim >= 1 || data.ReticleSideSize <= 0 || CrosshairAway ) return;
+		// launchers have a size for side marks and none to draw
+		if ( string.IsNullOrEmpty( data.ReticleSide ) ) return;
 		var marks = SideMarks( data.ReticleSide );
 		var screen = Scene.Camera.ScreenRect.Size;
 		float unit = screen.y / 480f;

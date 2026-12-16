@@ -180,7 +180,14 @@ public sealed partial class IWGrenade : Component, Component.IDamageable
 		for ( int i = 0; i < 4 && left > 0.0001f && !_still; i++ )
 		{
 			var next = position + _velocity * left + Vector3.Down * (0.5f * gravity * left * left);
-			var tr = Path( position, next ).Run();
+			var trace = Path( position, next );
+			var tr = trace.Run();
+			// thrown right up against someone it begins inside them, which must not hide the ground under them both
+			for ( int k = 0; k < 4 && tr.StartedSolid && Person( tr.GameObject ) is { } inside; k++ )
+			{
+				trace = trace.IgnoreGameObjectHierarchy( inside );
+				tr = trace.Run();
+			}
 			if ( !tr.Hit || tr.StartedSolid )
 			{
 				position = next;

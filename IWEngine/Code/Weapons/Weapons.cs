@@ -6,9 +6,11 @@ namespace IWEngine;
 /// <summary>A weapon's definition with what playing it needs: its name, and how long each animation is and what it sounds.</summary>
 sealed class WeaponInfo
 {
-	/// <summary>Where raising the gun to the eye moves the hands and gun, from the bone the game's aim animation moves.</summary>
-	public Vector3 AimPosition;
-	public Rotation AimRotation = Rotation.Identity;
+	/// <summary>
+	/// Where the hands and gun are with the gun at the hip and at the eye, from the bone the game's aim animation moves. All
+	/// but the rocket launchers begin where their other animations have them.
+	/// </summary>
+	public Transform Hip = global::Transform.Zero, Aimed = global::Transform.Zero;
 	public WeaponData Data;
 	public string Title;
 	/// <summary>Seconds each animation lasts, by role.</summary>
@@ -104,6 +106,7 @@ public abstract partial class IWGameMount
 	void MountWeapons( MountContext context )
 	{
 		var ammo = new Dictionary<string, (string Title, int Max)>();
+		var kinds = new Dictionary<string, List<WeaponData>>();
 		var launchers = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var w in _weaponData.Values.OrderBy( w => w.Name, StringComparer.OrdinalIgnoreCase ) )
 		{
@@ -124,10 +127,38 @@ public abstract partial class IWGameMount
 		{
 			var ident = AmmoIdent( w.AmmoName );
 			int max = Math.Max( w.MaxAmmo, ammo.TryGetValue( ident, out var known ) ? known.Max : 0 );
+			// the multiplayer game allows two grenades or rockets a life, with no way to get more; the campaign lets more be carried
+			if ( w.Launched is not null ) max = Math.Max( max, _weaponData.Values.Where( o => o.Launched is not null && AmmoIdent( o.AmmoName ) == ident ).Max( o => o.MaxAmmo ) );
+			if ( w.Thrown is null ) { if ( !kinds.TryGetValue( ident, out var users ) ) kinds[ident] = users = []; users.Add( w ); }
 			ammo[ident] = (w.Thrown is null ? w.AmmoName ?? "Bullets" : WeaponTitle( w ), max);
 		}
 		foreach ( var (ident, (title, max)) in ammo )
 			context.Add( ResourceType.GameResource, $"ammo/{ident}.ammo", new AmmoLoader( title, max ) );
+
+		foreach ( var (ident, users) in kinds )
+		{
+			if ( AmmoModel( users ) is not { } model ) continue;
+			int clip = users.Max( w => w.ClipSize );
+			var pickup = new AmmoPickupLoader( AmmoTitle( users ), users[0].AmmoName, model, users[0].Launched is null ? clip * 2 : 2 );
+			pickup.Tags.Add( "item" );
+			context.Add( ResourceType.PrefabFile, $"entities/items/ammo_{ident}.prefab", pickup );
+		}
+	}
+
+	/// <summary>What ammunition lies about as: the grenade or rocket itself, or a box of bullets.</summary>
+	string AmmoModel( List<WeaponData> users ) =>
+		((string[])[users[0].Launched?.Model, users[0].Launched is null ? "bc_ammo_box_762" : null, users.Select( w => w.ClipModel ).FirstOrDefault( m => m is not null ), "weapon_ak47_clip"])
+			.FirstOrDefault( m => m is not null && Has( XAssetType.XModel, m ) );
+
+	/// <summary>What to call ammunition: the guns that take it, since the game's own names for it are calibres.</summary>
+	string AmmoTitle( List<WeaponData> users )
+	{
+		if ( users[0].Launched is { } launched )
+			return launched.Flight is { Rocket: true } ? WeaponTitle( users[0] ) + " Rockets"
+				: users[0].AmmoName.Equals( "vog-25", StringComparison.OrdinalIgnoreCase ) ? "Launcher Grenades (AK-47)" : $"Launcher Grenades ({users[0].AmmoName.ToUpperInvariant()})";
+		// a gun's variants are named after it with what they have on them after
+		var guns = users.Select( w => WeaponTitle( w ).Split( " (" )[0] ).OrderBy( t => t.Length ).DistinctBy( t => t.Split( ' ' )[0] ).ToList();
+		return string.Join( ", ", guns ) + " Ammo";
 	}
 
 	internal WeaponData GetWeaponData( string name ) => name is not null && _weaponData.TryGetValue( name, out var data ) ? data : null;
@@ -138,15 +169,16 @@ public abstract partial class IWGameMount
 		return _weaponInfo.GetOrAdd( name, _ =>
 		{
 			var info = new WeaponInfo { Data = data, Title = WeaponTitle( data ) };
-			// raising the sights moves one bone, which carries the hands and the gun; where it ends is the aimed pose
+			// Raising the sights moves one bone, which carries the hands and the gun. The game plays this all the time, stopped at
+			// its first frame while the gun is at the hip. An RPG's moves the torso, which its idle says nothing of, so it is
+			// what holds the RPG at the hip as well.
 			if ( WeaponAnim( data, "ads_up" ) is { } up )
 			{
-				if ( up.Tracks.FirstOrDefault( t => t.Bone.Equals( "tag_ads", StringComparison.OrdinalIgnoreCase ) ) is { } track )
+				static AnimTrack Of( AnimData anim, string bone ) => anim?.Tracks.FirstOrDefault( t => t.Bone.Equals( bone, StringComparison.OrdinalIgnoreCase ) );
+				if ( (Of( up, "tag_ads" ) ?? (Of( WeaponAnim( data, "idle" ), "tag_torso" ) is null ? Of( up, "tag_torso" ) : null)) is { } track )
 				{
-					Span<float> q = stackalloc float[4];
-					Span<float> t = stackalloc float[3];
-					if ( AnimData.Translation( track, up.FrameCount, t ) ) info.AimPosition = new Vector3( t[0], t[1], t[2] );
-					if ( AnimData.Rotation( track, up.FrameCount, q ) ) info.AimRotation = new Rotation( q[0], q[1], q[2], q[3] );
+					info.Hip = PoseAt( track, 0 );
+					info.Aimed = PoseAt( track, up.FrameCount );
 				}
 			}
 
@@ -164,6 +196,14 @@ public abstract partial class IWGameMount
 			}
 			return info;
 		} );
+	}
+
+	static Transform PoseAt( AnimTrack track, float frame )
+	{
+		Span<float> q = stackalloc float[4];
+		Span<float> t = stackalloc float[3];
+		return new Transform( AnimData.Translation( track, frame, t ) ? new Vector3( t[0], t[1], t[2] ) : default,
+			AnimData.Rotation( track, frame, q ) ? new Rotation( q[0], q[1], q[2], q[3] ) : Rotation.Identity );
 	}
 
 	/// <summary>How long an animation of a weapon's lasts, in seconds: the time the weapon gives it, or else its own.</summary>

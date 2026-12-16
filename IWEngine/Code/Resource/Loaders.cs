@@ -314,6 +314,9 @@ sealed class SoundLoader( string file, bool loop = false ) : ResourceLoader<IWGa
 
 		var info = Wav.Parse( data );
 		if ( info is null ) return null;
+		// A few files have a marker left in them by whoever recorded them. The engine takes one to mean the sound goes round
+		// for ever, while the game goes only by the alias, so a man's dying cry would never end.
+		foreach ( int at in info.CueAt ) "junk"u8.CopyTo( data.AsSpan( at ) );
 		return info.Encoding switch
 		{
 			WavEncoding.Pcm => SoundFile.FromWav( Path, data, new SoundFile.LoadOptions { Loop = loop } ),
