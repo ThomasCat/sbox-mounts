@@ -50,6 +50,8 @@ public sealed partial class Mw2Mount
 		if ( Application.IsDedicatedServer ) return;
 		LoadModel( thrown.Model );
 		GetEffect( thrown.BlastEffect );
+		GetEffect( thrown.Trail );
+		if ( thrown.Flight is { } flight ) GetEffect( flight.DudEffect );
 		if ( thrown.ImpactRow < 0 ) return;
 		foreach ( var surface in (string[])["default", "concrete", "dirt", "metal", "wood"] )
 			GetEffect( ImpactEffect( thrown.ImpactRow, Mw2Surface.Index( surface ) ) );

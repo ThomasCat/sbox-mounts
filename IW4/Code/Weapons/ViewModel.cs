@@ -9,7 +9,7 @@ namespace IW4;
 /// </summary>
 sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Mw2Mount>
 {
-	const string AttachBone = "tag_weapon", KnifeBone = "tag_knife_attach", GogglesBone = "tag_gasmask";
+	const string AttachBone = "tag_weapon", KnifeBone = "tag_knife_attach", GogglesBone = "tag_gasmask", RocketBone = "tag_clip";
 	/// <summary>An animation that moves a part further than this is broken.</summary>
 	const float FarthestMove = 10000;
 
@@ -47,6 +47,10 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Mw2Mount>
 		surfaces.AddRange( Join( bones, gun, Math.Max( 0, bones.FindIndex( b => b.Name == AttachBone ) ) ) );
 		var knife = Extra( Host.Find( XAssetType.XModel, weapon.KnifeModel, out zone, out address ) ? ZoneReader.ReadModel( zone, address ) : null, KnifeBone );
 		var goggles = Extra( Host.Goggles, GogglesBone );
+		var loaded = Host.Find( XAssetType.XModel, weapon.RocketModel, out zone, out address ) ? ZoneReader.ReadModel( zone, address ) : null;
+		// the rocket's bone has the name of the one that holds it, and needs its own to be hidden by
+		foreach ( var b in loaded?.Bones ?? [] ) b.Name = "rocket_" + b.Name;
+		var rocket = Extra( loaded, RocketBone );
 
 		HashSet<string> Extra( XModelData part, string at )
 		{
@@ -80,12 +84,22 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Mw2Mount>
 			var away = new HashSet<string>( hidden, StringComparer.OrdinalIgnoreCase );
 			if ( role is not ("melee" or "melee_charge") ) away.UnionWith( knife );
 			// once over the eyes the goggles are looked through, behind a view gone black, and are not seen again until it is back
-			Bake( builder, role, Mw2Mount.AnimDuration( weapon, role, anim ), anim, bones, null, ( bone, time ) => away.Contains( bone ) || role == "fire" && time >= left && held.Contains( bone ) || goggles.Contains( bone ) && role switch
+			float duration = Mw2Mount.AnimDuration( weapon, role, anim );
+			bool Hidden( string bone, float time ) => away.Contains( bone ) || role == "fire" && time >= left && held.Contains( bone ) || goggles.Contains( bone ) && role switch
 			{
 				"nvg_on" => time > weapon.GogglesOnBlack,
 				"nvg_off" => time < weapon.GogglesOffBlack,
 				_ => true,
+			};
+			Bake( builder, role, duration, anim, bones, null, ( bone, time ) => Hidden( bone, time ) || rocket.Contains( bone ) && role switch
+			{
+				"fire" or "fire_last" or "ads_fire" or "ads_fire_last" or "idle_empty" => true,
+				"reload" or "reload_empty" => time < weapon.RocketShownTime,
+				_ => false,
 			} );
+			// and again with nothing in the launcher, for whatever else is done while it is empty
+			if ( rocket.Count > 0 && Mw2Mount.EmptyRole( role ) is { } empty )
+				Bake( builder, empty, duration, anim, bones, null, ( bone, time ) => Hidden( bone, time ) || rocket.Contains( bone ) );
 		}
 		return builder.Create();
 	}
@@ -179,7 +193,7 @@ sealed class ViewModelLoader( string weaponName ) : ResourceLoader<Mw2Mount>
 	{
 		float rate = Math.Max( 1, anim.FrameCount ) / duration;
 		var animation = builder.AddAnimation( role, rate )
-			.WithLooping( role is "idle" or "idle_empty" or "sprint_loop" );
+			.WithLooping( role is "idle" or "idle_empty" or "sprint_loop" or "idle_norocket" or "sprint_loop_norocket" );
 
 		for ( int frame = 0; frame <= anim.FrameCount; frame++ )
 		{

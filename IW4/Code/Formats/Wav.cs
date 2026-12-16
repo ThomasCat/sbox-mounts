@@ -10,8 +10,8 @@ public sealed class WavInfo
 	public int SamplesPerBlock;
 	/// <summary>MS ADPCM coefficient table.</summary>
 	public short[] Coef1, Coef2;
-	/// <summary>Loop start in samples from a "cue " or "smpl" chunk, or -1.</summary>
-	public int LoopStart = -1;
+	/// <summary>Where each "cue " chunk begins.</summary>
+	public List<int> CueAt = [];
 }
 
 public static class Wav
@@ -68,10 +68,7 @@ public static class Wav
 				info.DataOffset = body;
 				info.DataLength = avail;
 			}
-			else if ( id == "cue " && avail >= 28 && b.I32( body ) > 0 )
-			{
-				info.LoopStart = b.I32( body + 4 + 20 );
-			}
+			else if ( id == "cue " ) info.CueAt.Add( o );
 
 			o = body + size + (size & 1);
 		}

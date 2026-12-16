@@ -16,7 +16,8 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	internal static Mw2Mount ContentMount => Sandbox.Mounting.Directory.Get( MountName ) as Mw2Mount;
 
 	WeaponInfo _info;
-	internal WeaponInfo Info => _info ??= ContentMount?.GetWeaponInfo( WeaponName );
+	/// <summary>The weapon as it is now: itself, or what it is in its other mode.</summary>
+	internal WeaponInfo Info => AltMode && AltInfo is { } alt ? alt : MainInfo;
 	internal bool Segmented => IncrementalReloading;
 
 	internal void Setup( Mw2Mount mount, WeaponInfo info )
@@ -32,6 +33,8 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 			WeaponClass.Smg => (2, WeaponHolds.Smg),
 			WeaponClass.Spread => (3, WeaponHolds.Shotgun),
 			WeaponClass.MachineGun => (4, WeaponHolds.Rifle),
+			WeaponClass.RocketLauncher => (5, WeaponHolds.Shoulder),
+			WeaponClass.Grenade when w.Launched is not null => (5, WeaponHolds.Shotgun),
 			WeaponClass.Grenade => (5, w.IsGrenade ? WeaponHolds.Throwable : WeaponHolds.Item),
 			_ => (3, WeaponHolds.Rifle),
 		};
@@ -39,8 +42,14 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 		if ( Streak is not null ) { SetupStreak( w ); return; }
 
 		UsesAmmo = UsesClips = true;
+		StartingAmmo = Reserve( w );
+		Fit( info );
+	}
+
+	void Fit( WeaponInfo info )
+	{
+		var (w, mount) = (info.Data, ContentMount);
 		ClipMaxSize = w.ClipSize;
-		StartingAmmo = Math.Max( 0, w.StartAmmo );
 		PrimaryAmmoType = GameResource.Load<BaseAmmoResource>( mount.ResourcePath( Mw2Mount.AmmoPath( mount.AmmoName( w ) ), "" ) );
 
 		if ( w.Thrown is not null ) { SetupThrown( w ); return; }
@@ -78,7 +87,9 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 		await base.OnLoad();
 		if ( ContentMount is null ) await Sandbox.Mounting.Directory.Mount( MountName );
 		if ( !IsValid || ContentMount is not { } mount || Info is not { } info ) return;
-		if ( info.Data.Thrown is not null ) mount.ReadyThrown( info.Data.Thrown );
+		FitMode();
+		foreach ( var fired in (ThrowData[])[MainInfo.Data.Thrown, MainInfo.Data.Launched, AltInfo?.Data.Launched] )
+			if ( fired is not null ) mount.ReadyThrown( fired );
 		if ( Streak is null ) PrimaryAmmoType ??= GameResource.Load<BaseAmmoResource>( mount.ResourcePath( Mw2Mount.AmmoPath( mount.AmmoName( info.Data ) ), "" ) );
 		if ( DisplayIcon is not { IsError: false } ) DisplayIcon = mount.WeaponIcon( info.Data );
 	}
@@ -123,7 +134,8 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 		bool held = IsHeld && IsActive && ViewModel.IsValid() && Holder is PlayerController;
 		UpdateSprint( held );
 		if ( !IsHeld || !IsActive || IsReloading || Sprinting || Clip1 <= 0 ) _burstLeft = 0;
-		Aiming = held && info.Data.Thrown is null && !IsReloading && !Sprinting && !Busy && (Input.Down( "attack2" ) || ForceAim);
+		Aiming = held && info.Data.Thrown is null && !IsReloading && !Sprinting && !Busy
+			&& (info.Data.Launched is null || info.Data.HasAim) && (Input.Down( "attack2" ) || ForceAim || _sightsAsked);
 
 		float time = Aiming ? info.Data.AimInTime : info.Data.AimOutTime;
 		Aim = Aim.Approach( Aiming ? 1 : 0, Time.Delta / MathF.Max( time, 0.05f ) );
@@ -180,7 +192,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	int BurstSize => Info?.Data.Fire switch { WeaponFire.Burst2 => 2, WeaponFire.Burst3 => 3, WeaponFire.Burst4 => 4, _ => 1 };
 
 	// a burst once begun is fired to its end whether or not the trigger is held; the next needs the trigger pulled afresh
-	protected override bool WantsPrimaryAttack() => Info?.Data.Thrown is null && (_burstLeft > 0 || base.WantsPrimaryAttack());
+	protected override bool WantsPrimaryAttack() => Info?.Data.Thrown is null && (_burstLeft > 0 || AsksToLaunch( base.WantsPrimaryAttack() ));
 
 	void CountBurst()
 	{
@@ -206,6 +218,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	public override void PrimaryAttack()
 	{
 		if ( Info is not { } info ) { base.PrimaryAttack(); return; }
+		if ( Launches ) { Launch( info ); return; }
 		if ( IsHeld && !TakePrimaryAmmo() ) { _burstLeft = 0; return; }
 		CountBurst();
 
@@ -232,7 +245,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	}
 
 	/// <summary>Whether the gun has a silencer, and is heard by hardly anyone.</summary>
-	bool Quiet => WeaponName?.Contains( "silencer" ) == true || WeaponName?.Contains( "_sd" ) == true;
+	bool Quiet => !AltMode && (WeaponName?.Contains( "silencer" ) == true || WeaponName?.Contains( "_sd" ) == true);
 
 	/// <summary>Whether it is held by someone who is seen and heard from outside, as a computer's soldier is even on the host's own machine.</summary>
 	bool Outside => IsProxy || IsHeld && Holder is not PlayerController;
@@ -395,7 +408,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	{
 		if ( !ViewModel.IsValid() ) return;
 		float t = Smooth( Aim );
-		var raised = Info is { } info ? new Transform( info.AimPosition * t, Rotation.Slerp( Rotation.Identity, info.AimRotation, t ) ) : global::Transform.Zero;
+		var raised = Info is { } info ? new Transform( Vector3.Lerp( info.Hip.Position, info.Aimed.Position, t ), Rotation.Slerp( info.Hip.Rotation, info.Aimed.Rotation, t ) ) : global::Transform.Zero;
 
 		// the animation turns the view against the gun, so the gun stays where it was
 		var steady = new Transform( view.Position, view.Rotation * _sway.Inverse );
@@ -413,7 +426,10 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	{
 		if ( AtTablet ) return;
 		if ( data.Thrown is not null ) { DrawThrowMark( data ); return; }
+		if ( Launches && Aim < 1 && !CrosshairAway ) DrawMiddleMark( data );
 		if ( !Scene.Camera.IsValid() || Aim >= 1 || data.ReticleSideSize <= 0 || CrosshairAway ) return;
+		// launchers have a size for side marks and none to draw
+		if ( string.IsNullOrEmpty( data.ReticleSide ) ) return;
 		var marks = SideMarks( data.ReticleSide );
 		var screen = Scene.Camera.ScreenRect.Size;
 		float unit = screen.y / 480f;
@@ -559,7 +575,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 		bool outside = Outside;
 		if ( !shot.NoEvents ) PlayRole( outside ? "fire_world" : "fire" );
 		if ( !shot.NoEvents && outside ) WorldFireEffects();
-		if ( Networking.IsHost ) Scene.GetSystem<Mw2Battle>()?.HearBullet( Holder?.GameObject, WorldPosition, shot.HitPosition, !shot.NoEvents, Quiet );
+		if ( Networking.IsHost && !Launches ) Scene.GetSystem<Mw2Battle>()?.HearBullet( Holder?.GameObject, WorldPosition, shot.HitPosition, !shot.NoEvents, Quiet );
 		if ( !outside && IsHeld )
 		{
 			Kick();
@@ -606,7 +622,7 @@ public sealed partial class Mw2Weapon : BaseCombatWeapon
 	{
 		if ( ViewModel.IsValid() || IsProxy || Holder is not PlayerController ) return;
 		if ( ContentMount is not { } mount || WeaponName is null ) return;
-		var model = Model.Load( mount.ResourcePath( Mw2Mount.ViewModelPath( WeaponName ), ".vmdl" ) );
+		var model = Model.Load( mount.ResourcePath( Mw2Mount.ViewModelPath( Info?.Data.Name ?? WeaponName ), ".vmdl" ) );
 		if ( !model.IsValid() || model.IsError ) return;
 
 		var go = new GameObject( GameObject, false, DisplayName );
@@ -675,6 +691,8 @@ public sealed class Mw2WeaponView : BaseWeaponModel
 	string _role, _next;
 	float _time, _duration;
 	bool _loop, _applied;
+	// the animation showing, which for a launcher goes by whether its rocket is in it
+	string _showing;
 	List<(float Time, string Alias)> _notes;
 	int _note;
 
@@ -708,6 +726,7 @@ public sealed class Mw2WeaponView : BaseWeaponModel
 	public override void OnDeploy()
 	{
 		if ( Weapon.IsValid() && Weapon.OffhandThrow ) { Idle(); return; }
+		if ( Weapon.IsValid() && Weapon.Changing && Play( "alt_raise" ) ) return;
 		if ( Weapon.IsValid() && Weapon.TakenBack && Play( "quick_raise" ) ) return;
 		if ( !Play( "raise" ) ) Idle();
 		Weapon?.PlayRole( "raise" );
@@ -797,9 +816,10 @@ public sealed class Mw2WeaponView : BaseWeaponModel
 		}
 
 		if ( !Renderer.SceneModel.IsValid() ) return;
-		if ( !_applied )
+		string show = Weapon.Info?.Data.RocketModel is not null && Weapon.Spent && Mw2Mount.EmptyRole( _role ) is { } empty ? empty : _role;
+		if ( !_applied || show != _showing )
 		{
-			Renderer.Sequence.Name = _role;
+			Renderer.Sequence.Name = _showing = show;
 			Renderer.Sequence.Looping = _loop;
 			Renderer.Sequence.PlaybackRate = 0;
 			_applied = true;

@@ -16,6 +16,8 @@ public sealed class Mw2Helicopter : Mw2Craft, IRidden
 	// it has run out: three steps in all
 	static float GunnerEvery => (MathF.Ceiling( (GunnerGun?.FireTime ?? 0.08f) / 0.05f - 0.001f ) + 1) * 0.05f;
 	static WeaponData GunnerGun => Gun( "cobra_player_minigun_mp" );
+	/// <summary>What its bullets do against the 75 the game gives them, which felt weak: short of killing a player with one.</summary>
+	const float GunnerStrength = 1.3f;
 	/// <summary>The round flown where the level has none of its own.</summary>
 	const float PlainRadius = 2200, PlainHeight = 1300;
 	/// <summary>
@@ -342,7 +344,7 @@ public sealed class Mw2Helicopter : Mw2Craft, IRidden
 
 		if ( GunnerGun is not { } gun ) return;
 		way = StreakWorld.Stray( way.Normal, 0.15f );
-		var tr = StreakWorld.Bullet( this, Caller, Seat, way, gun.Damage, 30000, true );
+		var tr = StreakWorld.Bullet( this, Caller, Seat, way, gun.Damage * GunnerStrength, 30000, true );
 		Traced( "cobra_player_minigun_mp", BoneAt( "tag_flash" ).Position, tr.EndPosition );
 		GunnerShot( Seat );
 		if ( !tr.Hit ) return;

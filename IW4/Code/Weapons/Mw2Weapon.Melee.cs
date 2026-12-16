@@ -46,8 +46,9 @@ public sealed partial class Mw2Weapon : IScenePhysicsEvents
 		}
 		else if ( info.Data.Thrown is { } thrown ) WorkThrow( player, info, thrown );
 		if ( WorkOffhand( info ) ) return;
-		if ( KeyPressed( MeleeKey ) ) Melee( player, info );
-		else if ( KeyPressed( NightVisionKey ) ) ToggleGoggles( player, info );
+		WorkLauncher();
+		if ( KeyPressed( MeleeKey ) ) Melee( player, Info );
+		else if ( KeyPressed( NightVisionKey ) ) ToggleGoggles( player, Info );
 	}
 
 	protected override void OnHolstered()
@@ -59,6 +60,7 @@ public sealed partial class Mw2Weapon : IScenePhysicsEvents
 		StopStreak();
 		StopOffhand();
 		base.OnHolstered();
+		LeaveLauncher();
 	}
 
 	void TakeHands( string role, float time, string next = null, string sound = null )

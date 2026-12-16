@@ -198,7 +198,7 @@ public sealed partial class Mw2Mount
 	internal string UsableWeapon( string name )
 	{
 		if ( string.IsNullOrEmpty( name ) || name is "none" ) return null;
-		bool Usable( string weapon ) => GetWeaponData( weapon ) is { Thrown: null } w && Streaks.Of( weapon ) is null && IsUsable( w );
+		bool Usable( string weapon ) => GetWeaponData( weapon ) is { Thrown: null, Launched: null } w && Streaks.Of( weapon ) is null && IsUsable( w );
 
 		var parts = name.Split( '_' ).Where( p => !Paint.Contains( p ) )
 			.Select( p => p.ToLowerInvariant() switch { "grenadier" or "m203" => "gl", "silenced" or "sd" => "silencer", var other => other } ).ToList();

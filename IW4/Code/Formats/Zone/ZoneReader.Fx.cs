@@ -70,6 +70,21 @@ public sealed class FxElemData
 	public Vec3 CollideMins, CollideMaxs;
 	public FxRange EmitDistance, EmitVariance;
 	public int SortOrder, LightingFraction;
+	/// <summary>Set for a trail: the shape it is drawn as.</summary>
+	public FxTrailData Trail;
+}
+
+/// <summary>
+/// What a trail is drawn as: a section across the way it goes, carried from each of the points it leaves to the next. The
+/// section is of edges, each with the place of its two ends and how far down the image they are. The image runs along the trail.
+/// </summary>
+public sealed class FxTrailData
+{
+	/// <summary>Milliseconds the image takes to run its length along the trail, the other way for less than none.</summary>
+	public int ScrollTime;
+	/// <summary>How much of the trail the image covers, and how far apart its points are.</summary>
+	public float RepeatDistance, SplitDistance;
+	public (Vec2 A, Vec2 B, float VA, float VB)[] Edges = [];
 }
 
 public static partial class ZoneReader
@@ -214,7 +229,34 @@ public static partial class ZoneReader
 			} );
 		}
 		e.Visuals = names.Where( n => !string.IsNullOrEmpty( n ) ).ToArray();
+		if ( e.Type == FxElemType.Trail ) e.Trail = ReadTrail( zone, zone.U32( p + 0x110 ) );
 		return e;
+	}
+
+	/// <summary>
+	/// A trail's shape (0x30): its times and distances, the one between its points as one over it, then 20 byte vertices (a
+	/// place, a normal and how far down the image) and the pairs of them that are its edges. Each flat is there twice, once
+	/// for either side, of which one will do.
+	/// </summary>
+	static FxTrailData ReadTrail( Zone zone, uint trail )
+	{
+		if ( !zone.IsValid( trail, 0x30 ) ) return null;
+		int vertCount = zone.I32( trail + 0x14 ), indexCount = zone.I32( trail + 0x20 );
+		uint verts = zone.U32( trail + 0x18 ), indices = zone.U32( trail + 0x28 );
+		if ( vertCount is <= 0 or > 256 || indexCount is <= 0 or > 512 || !zone.IsValid( verts, vertCount * 20 ) || !zone.IsValid( indices, indexCount * 2 ) ) return null;
+
+		var edges = new List<(Vec2 A, Vec2 B, float VA, float VB)>();
+		for ( uint i = 0; i + 1 < indexCount; i += 2 )
+		{
+			uint a = zone.U16( indices + i * 2 ), b = zone.U16( indices + i * 2 + 2 );
+			if ( a >= vertCount || b >= vertCount ) continue;
+			(a, b) = (verts + a * 20, verts + b * 20);
+			var edge = (A: new Vec2( zone.F32( a ), zone.F32( a + 4 ) ), B: new Vec2( zone.F32( b ), zone.F32( b + 4 ) ), VA: zone.F32( a + 16 ), VB: zone.F32( b + 16 ));
+			bool Same( Vec2 x, Vec2 y ) => Vec2.DistanceSquared( x, y ) < 0.0001f;
+			if ( !edges.Any( e => Same( e.A, edge.A ) && Same( e.B, edge.B ) || Same( e.A, edge.B ) && Same( e.B, edge.A ) ) ) edges.Add( edge );
+		}
+		float split = zone.F32( trail + 8 );
+		return new FxTrailData { ScrollTime = zone.I32( trail ), RepeatDistance = Math.Max( zone.I32( trail + 4 ), 1 ), SplitDistance = split > 0 ? Math.Clamp( 1 / split, 1, 4096 ) : 100, Edges = [.. edges] };
 	}
 
 	/// <summary>

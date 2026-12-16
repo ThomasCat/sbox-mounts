@@ -31,7 +31,7 @@ public sealed partial class Mw2Weapon
 	bool IsGrenade => Info?.Data.IsGrenade == true;
 
 	/// <summary>The detonator is worth having out for as long as there are charges to set off.</summary>
-	public override bool ShouldAvoid => base.ShouldAvoid
+	public override bool ShouldAvoid => base.ShouldAvoid && !OtherHasAmmo
 		&& !(Info?.Data.Thrown is { HasDetonator: true } && Holder is { } holder && Mw2Grenade.Charges( Scene, holder.GameObject, WeaponName ).Any());
 
 	void SetupThrown( WeaponData data )
@@ -220,7 +220,12 @@ public sealed partial class Mw2Weapon
 	/// <summary>The game marks the middle of the view for grenades, and shows nothing for what is set down.</summary>
 	void DrawThrowMark( WeaponData data )
 	{
-		if ( !Scene.Camera.IsValid() || data.ReticleCenterSize <= 0 || Spent || ContentMount?.MaterialImage( data.ReticleCenter ) is not { } mark ) return;
+		if ( !Spent ) DrawMiddleMark( data );
+	}
+
+	void DrawMiddleMark( WeaponData data )
+	{
+		if ( !Scene.Camera.IsValid() || data.ReticleCenterSize <= 0 || ContentMount?.MaterialImage( data.ReticleCenter ) is not { } mark ) return;
 		var screen = Scene.Camera.ScreenRect.Size;
 		float size = data.ReticleCenterSize * screen.y / 480f;
 		Scene.Camera.Hud.DrawTexture( mark, new Rect( (screen - size) / 2, size ) );

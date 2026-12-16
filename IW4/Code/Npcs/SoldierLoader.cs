@@ -72,7 +72,7 @@ sealed class SoldierLoader( string soldier ) : ResourceLoader<Mw2Mount>
 			npc.DisplayName = title;
 			npc.Renderer = renderer;
 			npc.Animation = animation;
-			npc.Health = Math.Max( 1, data.Health );
+			npc.Health = HealthOf( data );
 			npc.EyeHeight = data.Dog ? 30 : 60;
 			npc.Faction = data.Friendly ? Factions.Ally : Factions.Enemy;
 			if ( !data.Dog )
@@ -84,6 +84,18 @@ sealed class SoldierLoader( string soldier ) : ResourceLoader<Mw2Mount>
 			}
 		}
 		return _prefab = builder.Create();
+	}
+
+	/// <summary>
+	/// The health the campaign gives him is for the campaign's weapons. Those he is up against are multiplayer's, which do
+	/// less than half of it: an AK-47's bullet is 40 where the campaign has 100, and most are near that. So he has his share,
+	/// and takes as many hits as he should. Those the story needs alive have less than others in the game, which keeps them
+	/// from dying some other way. A dog has the three quarters the game leaves it on its normal setting.
+	/// </summary>
+	static float HealthOf( SoldierData data )
+	{
+		const float stronger = 2.5f;
+		return data.Dog ? MathF.Max( data.Health * 0.75f / stronger, 1 ) : MathF.Max( data.Health, 150 ) / stronger;
 	}
 
 	protected override void Shutdown()

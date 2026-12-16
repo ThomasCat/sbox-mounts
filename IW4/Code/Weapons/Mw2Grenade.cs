@@ -8,7 +8,7 @@ namespace IW4;
 /// or it is shot, going by which it is.
 /// </summary>
 [Hide]
-public sealed class Mw2Grenade : Component, Component.IDamageable
+public sealed partial class Mw2Grenade : Component, Component.IDamageable
 {
 	internal const string ThrownTag = "mw2thrown";
 
@@ -24,15 +24,16 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 	[Sync( SyncFlags.FromHost )] public bool Armed { get; set; }
 
 	WeaponInfo _info;
-	ThrowData Thrown => (_info ??= Mw2Weapon.ContentMount?.GetWeaponInfo( WeaponName ))?.Data.Thrown;
+	ThrowData Thrown => (_info ??= Mw2Weapon.ContentMount?.GetWeaponInfo( WeaponName ))?.Data is { } data ? data.Thrown ?? data.Launched : null;
 	/// <summary>Smoke that marks where an airdrop is to come down.</summary>
 	StreakInfo Marks => Streaks.Of( WeaponName );
-	bool IsCharge => Thrown is { Timed: false } && Marks is null;
+	bool IsCharge => Thrown is { Timed: false, Flight: null } && Marks is null;
 
 	Vector3 _velocity, _normal = Vector3.Up;
 	Angles _angles;
 	float _pitchRate, _rollRate;
 	bool _still;
+	int _surface;
 	GameObject _on;
 	Transform _onAt;
 	TimeSince _lain, _thrownAt = 0;
@@ -55,7 +56,7 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		var grenade = go.AddComponent<Mw2Grenade>();
 		grenade.WeaponName = info.Data.Name;
 		grenade.Thrower = thrower;
-		grenade.Launch( info.Data.Thrown, velocity, fuse );
+		grenade.Launch( info.Data.Thrown ?? info.Data.Launched, velocity, fuse );
 		go.NetworkSpawn();
 		return grenade;
 	}
@@ -63,7 +64,7 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 	void Launch( ThrowData thrown, Vector3 velocity, float fuse )
 	{
 		_velocity = velocity;
-		_fuse = thrown.Timed ? fuse : LongestFlight;
+		_fuse = thrown.Timed || thrown.Flight is not null ? fuse : LongestFlight;
 		_angles = velocity.IsNearZeroLength ? default : Rotation.LookAt( velocity ).Angles();
 		if ( thrown.Tumbles )
 		{
@@ -102,7 +103,12 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		box.Scale = model.Bounds.Size;
 	}
 
-	protected override void OnDestroy() => _light?.End();
+	protected override void OnDestroy()
+	{
+		_light?.End();
+		_trail?.Stop();
+		EndFlight();
+	}
 
 	// ---- flight ------------------------------------------------------------------------------
 
@@ -121,6 +127,12 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		if ( _blow is { } blow && blow <= 0 || _fuse <= 0 && (thrown.Timed || !_still) )
 		{
 			Explode( thrown );
+			return;
+		}
+
+		if ( thrown.Flight is { } flight )
+		{
+			FlyLaunched( thrown, flight, Time.Delta );
 			return;
 		}
 
@@ -160,25 +172,40 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		_angles.pitch += _pitchRate * dt;
 		_angles.roll += _rollRate * dt;
 
+		float gravity = thrown.Flight is { Rocket: true } ? 0 : Gravity;
 		var position = WorldPosition;
 		float left = dt;
 		for ( int i = 0; i < 4 && left > 0.0001f && !_still; i++ )
 		{
-			var next = position + _velocity * left + Vector3.Down * (0.5f * Gravity * left * left);
-			var tr = Path( position, next ).Run();
+			var next = position + _velocity * left + Vector3.Down * (0.5f * gravity * left * left);
+			var trace = Path( position, next );
+			var tr = trace.Run();
+			// thrown right up against someone it begins inside them, which must not hide the ground under them both
+			for ( int k = 0; k < 4 && tr.StartedSolid && Person( tr.GameObject ) is { } inside; k++ )
+			{
+				trace = trace.IgnoreGameObjectHierarchy( inside );
+				tr = trace.Run();
+			}
 			if ( !tr.Hit || tr.StartedSolid )
 			{
 				position = next;
-				_velocity += Vector3.Down * Gravity * left;
+				_velocity += Vector3.Down * gravity * left;
 				break;
 			}
 			float spent = left * tr.Fraction;
-			_velocity += Vector3.Down * Gravity * spent;
+			_velocity += Vector3.Down * gravity * spent;
 			left -= spent;
 			position = tr.EndPosition + tr.Normal * 0.1f;
+			if ( thrown.Flight is { } flight )
+			{
+				WorldPosition = position;
+				if ( Lands( thrown, flight, tr ) ) return;
+			}
 			Bounce( thrown, tr );
 		}
 
+		// a launched grenade points the way it falls until it has struck something
+		if ( thrown.Flight is { Rocket: false } && !thrown.Tumbles && !_dud ) _angles = Rotation.LookAt( _velocity ).Angles();
 		WorldPosition = position;
 		WorldRotation = _angles.ToRotation();
 		if ( !_still ) return;
@@ -214,6 +241,7 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 			_still = true;
 			_velocity = Vector3.Zero;
 			_normal = normal;
+			_surface = surface;
 			_on = person ?? tr.GameObject;
 			Settle( thrown, normal );
 		}
@@ -236,7 +264,12 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		if ( _info.Data.Damage <= 0 || IsCharge || velocity.Length < 100 || !target.IsValid() || !_struck.Add( target ) ) return;
 		if ( target.GetComponentInParent<IDamageable>() is not { } victim ) return;
 		var damage = new DamageInfo { Damage = _info.Data.Damage, Attacker = Thrower, Weapon = GameObject, Origin = WorldPosition, Position = tr.EndPosition };
-		damage.Tags.Add( "impact" );
+		if ( Thrown.Flight is not null && !_dud )
+		{
+			damage.Tags.Add( "explosion" );
+			if ( !Ragdolled( target ) ) damage.Impulse = velocity.Normal * 30000;
+		}
+		else damage.Tags.Add( "impact" );
 		victim.OnDamage( damage );
 	}
 
@@ -388,13 +421,17 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 
 	void Explode( ThrowData thrown )
 	{
-		_gone = true;
-		var origin = WorldPosition;
 		// what it goes off at is what it lies on, or what is close below it
 		var normal = _still ? _normal : Vector3.Up;
-		var at = Path( origin + normal, origin - normal * 16 ).Run();
-		int surface = at.Hit ? Mw2Surface.Of( at ) : 0;
+		var at = Path( WorldPosition + normal, WorldPosition - normal * 16 ).Run();
 		if ( at.Hit && !_still ) normal = at.Normal;
+		Explode( thrown, normal, at.Hit ? Mw2Surface.Of( at ) : 0 );
+	}
+
+	void Explode( ThrowData thrown, Vector3 normal, int surface )
+	{
+		_gone = true;
+		var origin = WorldPosition;
 		// clear of the surface, so that it does not hide everything from the blast
 		origin += normal;
 
@@ -415,13 +452,14 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 		if ( thrown.ImpactRow >= 0 && surface >= 0 && surface < Contents.SurfaceTypes.Length )
 		{
 			Mw2Fx.Play( Scene, mount.ImpactEffect( thrown.ImpactRow, surface ) ?? mount.ImpactEffect( thrown.ImpactRow, 0 ), frame );
-			if ( mount.PlaySound( $"grenade_explode_{Contents.SurfaceTypes[surface]}", origin ) is null ) mount.PlaySound( "grenade_explode_default", origin );
+			var sound = thrown.Blast == BlastKind.Rocket ? "rocket_explode_" : "grenade_explode_";
+			if ( mount.PlaySound( sound + Contents.SurfaceTypes[surface], origin ) is null ) mount.PlaySound( sound + "default", origin );
 		}
 		Mw2Fx.Play( Scene, thrown.BlastEffect, frame );
 		mount.PlaySound( thrown.BlastSound, origin );
 
-		// the quakes the game's scripts have for its grenades and its C4; a claymore has none
-		if ( thrown.Blast == BlastKind.Grenade )
+		// the quakes the game's scripts have for its grenades, thrown and launched, its rockets and its C4; a claymore has none
+		if ( thrown.Blast is BlastKind.Grenade or BlastKind.Rocket )
 		{
 			if ( thrown.HasDetonator ) Mw2Shake.Add( Scene, origin, 0.4f, 0.75f, 512 );
 			else if ( !IsCharge ) Mw2Shake.Add( Scene, origin, 0.5f, 0.75f, 800 );
@@ -450,7 +488,7 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 	/// <summary>What the blast does to the senses of the player at this machine.</summary>
 	void Daze( ThrowData thrown, Vector3 origin, Vector3 ahead )
 	{
-		if ( thrown.Blast is not (BlastKind.Grenade or BlastKind.Flashbang or BlastKind.None) || LocalPlayer is not { } player ) return;
+		if ( thrown.Blast is not (BlastKind.Grenade or BlastKind.Rocket or BlastKind.Flashbang or BlastKind.None) || LocalPlayer is not { } player ) return;
 
 		if ( thrown.Blast == BlastKind.Flashbang )
 		{
@@ -551,6 +589,9 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 			if ( go.GetComponent<Rigidbody>() is { IsProxy: false, MotionEnabled: true } body ) bodies.Add( body );
 		}
 		victims.Remove( this );
+		// the game leaves what it struck out of the blast
+		if ( _spared.IsValid() )
+			foreach ( var victim in _spared.Components.GetAll<IDamageable>( FindMode.InSelf | FindMode.InAncestors | FindMode.Enabled ) ) victims.Remove( victim );
 
 		// each thing's share is found once, however many parts of it are to be told
 		var shares = new Dictionary<GameObject, (float Damage, Vector3 At, Vector3 Push)>();
@@ -586,6 +627,8 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 	// ---- at each machine ---------------------------------------------------------------------
 
 	Mw2Fx.Instance _light;
+	// what it leaves behind it as it flies: smoke, or the red streak of semtex
+	Mw2Fx.Instance _trail;
 	GameObject _tag;
 	// the two presses of use that set off charges with another weapon out
 	TimeSince _usePressed = 10, _useTapped = 10;
@@ -593,6 +636,12 @@ public sealed class Mw2Grenade : Component, Component.IDamageable
 	protected override void OnUpdate()
 	{
 		if ( Application.IsDedicatedServer || Thrown is not { } thrown || Mw2Weapon.ContentMount is not { } mount ) return;
+		_trail ??= Mw2Fx.Play( Scene, thrown.Trail, WorldTransform, GameObject );
+		if ( thrown.Flight is { } flight )
+		{
+			ShowFlight( flight, mount );
+			return;
+		}
 
 		// the lights on C4 and semtex, and the claymore's beams
 		bool lit = Armed || thrown.SticksToPeople;

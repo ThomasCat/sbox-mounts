@@ -316,11 +316,11 @@ sealed class SoundLoader( string file, bool loop = false ) : ResourceLoader<Mw2M
 
 		var info = Wav.Parse( data );
 		if ( info is null ) return null;
+		// A few files have a marker left in them by whoever recorded them. The engine takes one to mean the sound goes round
+		// for ever, while the game goes only by the alias.
+		foreach ( int at in info.CueAt ) "junk"u8.CopyTo( data.AsSpan( at ) );
 		return info.Encoding switch
 		{
-			// a marker in the file would have it go round from there for good, which the game pays no heed to
-			WavEncoding.Pcm when info.LoopStart >= 0 && !loop => SoundFile.FromPcm( Path, data.AsSpan( info.DataOffset, info.DataLength ),
-				new SoundFile.PcmOptions { Channels = info.Channels, Rate = (uint)info.SampleRate, Bits = info.BitsPerSample, Loop = false } ),
 			WavEncoding.Pcm => SoundFile.FromWav( Path, data, new SoundFile.LoadOptions { Loop = loop } ),
 			WavEncoding.Mp3 => SoundFile.FromMp3( Path, data.AsSpan( info.DataOffset, info.DataLength ), new SoundFile.LoadOptions { Loop = loop } ),
 			_ => null,

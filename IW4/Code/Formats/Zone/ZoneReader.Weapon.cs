@@ -39,12 +39,42 @@ public sealed class ThrowData
 	/// <summary>For each surface, the share of its speed it keeps sliding along it and striking it square, and the sound.</summary>
 	public float[] BounceAlong = new float[31], BounceInto = new float[31];
 	public string[] BounceSounds = new string[31];
+	/// <summary>The smoke or light it leaves behind it as it flies.</summary>
+	public string Trail;
+	/// <summary>Set for what a launcher fires, which goes off at what it strikes.</summary>
+	public FlightData Flight;
+}
+
+/// <summary>How a rocket or a launched grenade flies. Times in seconds, angles in degrees.</summary>
+public sealed class FlightData
+{
+	/// <summary>Whether it flies straight and by itself, where a launched grenade falls.</summary>
+	public bool Rocket;
+	/// <summary>How far it has to go before it will go off at what it strikes. Short of that it is a dud.</summary>
+	public float ActivateDistance;
+	/// <summary>How long it flies before it goes off anyway.</summary>
+	public float LifeTime;
+	/// <summary>A rocket's wander: how far it goes before it starts, how often it changes, and the fastest it turns in a second.</summary>
+	public float WanderDistance, WanderTime, WanderTurn;
+	/// <summary>What it sounds like going by, and what a dud does when it breaks up.</summary>
+	public string Sound, DudEffect, DudSound;
 }
 
 public sealed class WeaponData
 {
 	/// <summary>Set for a weapon that is thrown.</summary>
 	public ThrowData Thrown;
+	/// <summary>What it fires, set for a launcher of grenades or rockets.</summary>
+	public ThrowData Launched;
+	/// <summary>The weapon's other mode, such as the grenade launcher or shotgun under a rifle's barrel, by name.</summary>
+	public string AltWeapon;
+	/// <summary>How long it takes to change to this weapon from its other mode, in seconds.</summary>
+	public float AltRaiseTime;
+	/// <summary>The rocket in the launcher as its holder sees it, and how far into a reload it is there again, in seconds.</summary>
+	public string RocketModel;
+	public float RocketShownTime;
+	/// <summary>Whether it only fires from the shoulder: the trigger raises the sights, and it goes off once they are up.</summary>
+	public bool AimToFire;
 	public string Name, DisplayName, GunModel, HandModel, WorldModel, AmmoName, ClipName, HudIcon, KillIcon, ProjectileModel, KnifeModel;
 	/// <summary>Effects played at the muzzle and the ejection port when firing, seen in first person and by others.</summary>
 	public string ViewFlash, WorldFlash, ViewShell, WorldShell, ViewLastShell, WorldLastShell;
@@ -202,7 +232,7 @@ public static partial class ZoneReader
 		("quick_raise", 19), ("quick_drop", 20),
 		("sprint_in", 23), ("sprint_loop", 24), ("sprint_out", 25),
 		("ads_fire", 32), ("ads_fire_last", 33), ("ads_rechamber", 34), ("ads_up", 35), ("ads_down", 36),
-		("hold_fire", 4), ("detonate", 29), ("nvg_on", 30), ("nvg_off", 31),
+		("hold_fire", 4), ("detonate", 29), ("nvg_on", 30), ("nvg_off", 31), ("alt_raise", 17), ("alt_drop", 18),
 	];
 
 	/// <summary>Where a weapon has the times its animations are made to last (GetWeaponAnimRate), all but the first raise's.</summary>
@@ -249,6 +279,8 @@ public static partial class ZoneReader
 		data.FireTime = Seconds( variant + 0x3C );
 		data.AimKick[4] = zone.F32( variant + 0x48 );
 		data.HipKick[4] = zone.F32( variant + 0x4C );
+		data.AltWeapon = Text( variant + 0x50 ) is { Length: > 0 } other ? other : null;
+		data.AltRaiseTime = Seconds( variant + 0x5C );
 		data.KillIcon = Asset( XAssetType.Material, variant + 0x60 );
 		data.FirstRaiseTime = Seconds( variant + 0x74 );
 
@@ -288,6 +320,9 @@ public static partial class ZoneReader
 		data.MinDamageRange = F( 0x75C );
 		uint parts = zone.U32( weapon + 0x770 );
 		data.LocationDamage = Enumerable.Range( 0, 19 ).Select( i => zone.IsValid( parts, 4 * 20 ) ? zone.F32( parts + (uint)i * 4 ) : 1 ).ToArray();
+		data.RocketModel = Asset( XAssetType.XModel, weapon + 0x2F0 );
+		data.RocketShownTime = Seconds( weapon + 0x3B8 );
+		data.AimToFire = zone.U8( weapon + 0x86D ) != 0;
 		data.ReloadTime = Seconds( weapon + 0x3B4 );
 		data.ReloadEmptyTime = Seconds( weapon + 0x3BC );
 		data.ReloadAddTime = Seconds( weapon + 0x3C0 );
@@ -392,6 +427,7 @@ public static partial class ZoneReader
 
 		foreach ( var (name, offset) in WeaponAnimTimes )
 			if ( Seconds( weapon + offset ) is > 0 and var time ) data.AnimTimes[name] = time;
+		if ( data.AltRaiseTime > 0 ) data.AnimTimes["alt_raise"] = data.AltRaiseTime;
 		if ( data.FirstRaiseTime > 0 ) data.AnimTimes["raise_first"] = data.FirstRaiseTime;
 
 		// a sound is a pointer to the pointer to its alias name
@@ -405,9 +441,9 @@ public static partial class ZoneReader
 		foreach ( var (name, offset) in WeaponSounds )
 			if ( SoundAt( weapon + offset ) is { } alias ) data.Sounds[name] = alias;
 
-		if ( data.Kind == WeaponKind.Grenade )
+		if ( data.Kind is WeaponKind.Grenade or WeaponKind.Projectile )
 		{
-			var thrown = data.Thrown = new ThrowData
+			var thrown = new ThrowData
 			{
 				Model = data.ProjectileModel,
 				Delay = Seconds( weapon + 0x388 ),
@@ -421,6 +457,7 @@ public static partial class ZoneReader
 				InnerDamage = I( 0x54C ),
 				OuterDamage = I( 0x550 ),
 				ConeAngle = F( 0x554 ),
+				Trail = data.ShellTrail,
 				Speed = I( 0x560 ),
 				SpeedUp = I( 0x564 ),
 				SpeedForward = I( 0x568 ),
@@ -443,6 +480,25 @@ public static partial class ZoneReader
 				if ( zone.IsValid( along, 31 * 4 ) ) thrown.BounceAlong[i] = zone.F32( along + i * 4 );
 				if ( zone.IsValid( into, 31 * 4 ) ) thrown.BounceInto[i] = zone.F32( into + i * 4 );
 				if ( zone.IsValid( heard, 31 * 8 ) ) thrown.BounceSounds[i] = SoundAt( heard + i * 8 );
+			}
+
+			if ( data.Kind == WeaponKind.Grenade ) data.Thrown = thrown;
+			else
+			{
+				data.Launched = thrown;
+				float life = F( 0x570 );
+				thrown.Flight = new FlightData
+				{
+					Rocket = data.Class != WeaponClass.Grenade,
+					ActivateDistance = I( 0x56C ),
+					LifeTime = life > 0 ? Math.Min( life, 60 ) : 30,
+					WanderTime = F( 0x760 ),
+					WanderTurn = F( 0x764 ),
+					WanderDistance = I( 0x768 ),
+					Sound = SoundAt( weapon + 0xA0 ),
+					DudEffect = Asset( XAssetType.Fx, weapon + 0x598 ),
+					DudSound = SoundAt( weapon + 0x5A8 ),
+				};
 			}
 		}
 

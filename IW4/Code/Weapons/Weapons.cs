@@ -6,9 +6,11 @@ namespace IW4;
 /// <summary>A weapon's definition with what playing it needs: its name, and how long each animation is and what it sounds.</summary>
 sealed class WeaponInfo
 {
-	/// <summary>Where raising the gun to the eye moves the hands and gun, from the bone the game's aim animation moves.</summary>
-	public Vector3 AimPosition;
-	public Rotation AimRotation = Rotation.Identity;
+	/// <summary>
+	/// Where the hands and gun are with the gun at the hip and at the eye, from the bone the game's aim animation moves. All
+	/// but the RPG, the TMP and the Striker begin where their other animations have them.
+	/// </summary>
+	public Transform Hip = global::Transform.Zero, Aimed = global::Transform.Zero;
 	public WeaponData Data;
 	public string Title;
 	/// <summary>Seconds each animation lasts, by role.</summary>
@@ -33,8 +35,14 @@ public sealed partial class Mw2Mount
 		"idle", "idle_empty", "fire", "fire_last", "rechamber", "reload", "reload_empty", "reload_start", "reload_end",
 		"raise", "raise_first", "drop", "sprint_in", "sprint_loop", "sprint_out", "melee", "melee_charge", "quick_raise", "quick_drop",
 		"ads_up", "ads_down", "ads_fire", "ads_fire_last", "ads_rechamber", "nvg_on", "nvg_off",
-		"hold_fire", "detonate",
+		"hold_fire", "detonate", "alt_raise", "alt_drop",
 	];
+
+	/// <summary>
+	/// The name an animation of a launcher's has with no rocket in it. Those it is fired and reloaded with have their own
+	/// moments for the rocket to go and come back, and the idle for an empty one has none.
+	/// </summary>
+	internal static string EmptyRole( string role ) => role is "fire" or "fire_last" or "ads_fire" or "ads_fire_last" or "reload" or "reload_empty" or "idle_empty" ? null : role + "_norocket";
 
 	/// <summary>What multiplayer's guns can have fitted, as it stands in their names.</summary>
 	static readonly HashSet<string> Attachments = new( StringComparer.OrdinalIgnoreCase )
@@ -62,7 +70,22 @@ public sealed partial class Mw2Mount
 	static readonly HashSet<string> Stands = new( StringComparer.OrdinalIgnoreCase ) { "brick_blaster_mp", "artillery_mp", "destructible_car", "location_selector_mp" };
 
 	/// <summary>
-	/// Guns that fire bullets can be used, and what is thrown: multiplayer's, and the guns only the campaign has. The game has a
+	/// The launchers that are weapons of their own. The Stinger and the Javelin fire at nothing they have not locked on to,
+	/// and the rest of the kind are what aircraft fire.
+	/// </summary>
+	static readonly HashSet<string> Launchers = new( StringComparer.OrdinalIgnoreCase ) { "rpg_mp", "at4_mp", "m79_mp" };
+
+	/// <summary>The grenade launcher or shotgun a rifle has for its other mode, or null. It is never offered by itself.</summary>
+	internal WeaponData UnderBarrel( WeaponData w ) =>
+		w is { Kind: WeaponKind.Bullet, Inventory: WeaponInventory.Primary } && GetWeaponData( w.AltWeapon ) is { Inventory: WeaponInventory.AltMode, ClipSize: > 0 } alt
+			&& (alt.Launched is { Flight.Rocket: false } || alt is { Kind: WeaponKind.Bullet, Class: WeaponClass.Spread }) && Shows( alt ) ? alt : null;
+
+	/// <summary>Whether the models and animations it takes to hold and fire a weapon are all there.</summary>
+	bool Shows( WeaponData w ) =>
+		Has( XAssetType.XModel, w.GunModel ) && Has( XAssetType.XModel, w.HandModel ) && Has( XAssetType.XModel, HeldModel( w ) ) && w.Anims.ContainsKey( "idle" ) && w.Anims.ContainsKey( "fire" );
+
+	/// <summary>
+	/// Guns that fire bullets can be used, three launchers, and what is thrown: multiplayer's, and the guns only the campaign has. The game has a
 	/// weapon for every pair of attachments a gun can have, over a thousand in all; a gun is offered by itself and with each one.
 	/// </summary>
 	bool IsUsable( WeaponData w )
@@ -71,11 +94,11 @@ public sealed partial class Mw2Mount
 			return Has( XAssetType.XModel, w.GunModel ) && Has( XAssetType.XModel, w.HandModel ) && Has( XAssetType.XModel, HeldModel( w ) )
 				&& Has( XAssetType.Material, streak.Icon ) && w.Anims.ContainsKey( "idle" );
 		if ( w.Thrown is not null ) { if ( !Thrown.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Thrown.Model ?? HeldModel( w ) ) ) return false; }
+		else if ( w.Launched is not null ) { if ( !Launchers.Contains( w.Name ?? "" ) || !Has( XAssetType.XModel, w.Launched.Model ) ) return false; }
 		else if ( w.Kind != WeaponKind.Bullet || w.Inventory != WeaponInventory.Primary || w.ClipSize <= 0 ) return false;
 		else if ( w.Class is WeaponClass.Turret or WeaponClass.NonPlayer or WeaponClass.Item or WeaponClass.Grenade or WeaponClass.RocketLauncher ) return false;
 		if ( string.IsNullOrEmpty( w.Name ) || Stands.Contains( w.Name ) || w.Name.StartsWith( "defaultweapon", StringComparison.OrdinalIgnoreCase ) ) return false;
-		if ( !Has( XAssetType.XModel, w.GunModel ) || !Has( XAssetType.XModel, w.HandModel ) || !Has( XAssetType.XModel, HeldModel( w ) ) ) return false;
-		if ( !w.Anims.ContainsKey( "idle" ) || !w.Anims.ContainsKey( "fire" ) ) return false;
+		if ( !Shows( w ) ) return false;
 		if ( !w.Name.EndsWith( "_mp", StringComparison.OrdinalIgnoreCase ) ) return CampaignGuns.Contains( w.Name );
 		var fitted = w.Name.Split( '_' ).Where( Attachments.Contains ).ToList();
 		return fitted.Count == 0 || fitted.Count == 1 && !AttachmentsLeftOut.Contains( fitted[0] );
@@ -83,11 +106,12 @@ public sealed partial class Mw2Mount
 
 	/// <summary>
 	/// What a gun's rounds are called, which guns that share rounds have in common. Multiplayer's leave it empty, each gun
-	/// having its own, whatever is fitted to it: those are called after the gun.
+	/// having its own, whatever is fitted to it: those are called after the gun. What is under a barrel has its own as well.
 	/// </summary>
 	internal string AmmoName( WeaponData w )
 	{
 		if ( !string.IsNullOrWhiteSpace( w.AmmoName ) ) return w.AmmoName;
+		if ( w.Inventory == WeaponInventory.AltMode ) return WeaponTitle( w );
 		var gun = string.Join( '_', w.Name.Split( '_' ).Where( part => !Attachments.Contains( part ) ) );
 		return WeaponTitle( GetWeaponData( gun ) ?? w );
 	}
@@ -119,6 +143,7 @@ public sealed partial class Mw2Mount
 	void MountWeapons( MountContext context )
 	{
 		var ammo = new Dictionary<string, (string Title, int Max)>();
+		var kinds = new Dictionary<string, List<WeaponData>>();
 		foreach ( var w in _weaponData.Values.OrderBy( w => w.Name, StringComparer.OrdinalIgnoreCase ) )
 		{
 			if ( !IsUsable( w ) ) continue;
@@ -133,13 +158,52 @@ public sealed partial class Mw2Mount
 				continue;
 			}
 
+			AddAmmo( w );
+			// what is under the barrel is seen in the hands, but is not something to pick up
+			if ( UnderBarrel( w ) is not { } under ) continue;
+			AddAmmo( under );
+			context.Add( ResourceType.Model, ViewModelPath( under.Name ), new ViewModelLoader( under.Name ) );
+		}
+
+		void AddAmmo( WeaponData w )
+		{
 			var rounds = AmmoName( w );
 			var ident = AmmoIdent( rounds );
 			int max = Math.Max( w.MaxAmmo, ammo.TryGetValue( ident, out var known ) ? known.Max : 0 );
+			// multiplayer allows a grenade or rocket or two a life; the campaign lets more of the same be carried
+			if ( w.Launched is not null )
+				max = _weaponData.Values.Where( o => o.Launched is not null && (w.Name.Equals( o.Name + "_mp", StringComparison.OrdinalIgnoreCase )
+					|| w.Inventory == WeaponInventory.AltMode && o.Inventory == WeaponInventory.AltMode && o.DisplayName == w.DisplayName) ).Select( o => o.MaxAmmo ).Append( max ).Max();
 			ammo[ident] = (rounds, max);
+			if ( w.Thrown is not null ) return;
+			if ( !kinds.TryGetValue( ident, out var users ) ) kinds[ident] = users = [];
+			users.Add( w );
 		}
+
 		foreach ( var (ident, (title, max)) in ammo )
 			context.Add( ResourceType.GameResource, $"ammo/{ident}.ammo", new AmmoLoader( title, max ) );
+
+		foreach ( var (ident, users) in kinds )
+		{
+			if ( AmmoModel( users ) is not { } model ) continue;
+			var pickup = new AmmoPickupLoader( AmmoTitle( users ), AmmoName( users[0] ), model, users[0].Launched is null ? users.Max( w => w.ClipSize ) * 2 : 2 );
+			pickup.Tags.Add( "item" );
+			context.Add( ResourceType.PrefabFile, $"entities/items/ammo_{ident}.prefab", pickup );
+		}
+	}
+
+	/// <summary>What ammunition lies about as: the grenade or rocket itself, the gun's magazine, or the bag multiplayer's scavengers find it in.</summary>
+	string AmmoModel( List<WeaponData> users ) =>
+		((string[])[users[0].Launched?.Model, users.Select( w => w.ClipModel ).FirstOrDefault( m => m is not null ), "weapon_scavenger_grenadebag"])
+			.FirstOrDefault( m => m is not null && Has( XAssetType.XModel, m ) );
+
+	/// <summary>What to call ammunition: the guns that take it, since the names the campaign has for it are calibres.</summary>
+	string AmmoTitle( List<WeaponData> users )
+	{
+		var first = users[0];
+		if ( first.Launched is { } launched ) return WeaponTitle( first ) + (launched.Flight.Rocket ? " Rockets" : " Grenades");
+		if ( string.IsNullOrWhiteSpace( first.AmmoName ) ) return AmmoName( first ) + " Ammo";
+		return string.Join( ", ", users.Select( WeaponTitle ).OrderBy( t => t.Length ).DistinctBy( t => t.Split( ' ' )[0] ) ) + " Ammo";
 	}
 
 	internal WeaponData GetWeaponData( string name ) => name is not null && _weaponData.TryGetValue( name, out var data ) ? data : null;
@@ -150,15 +214,16 @@ public sealed partial class Mw2Mount
 		return _weaponInfo.GetOrAdd( name, _ =>
 		{
 			var info = new WeaponInfo { Data = data, Title = WeaponTitle( data ) };
-			// raising the sights moves one bone, which carries the hands and the gun; where it ends is the aimed pose
+			// Raising the sights moves one bone, which carries the hands and the gun. The game plays this all the time, stopped at
+			// its first frame while the gun is at the hip. An RPG's moves the torso, which its idle says nothing of, so it is
+			// what holds the RPG at the hip as well.
 			if ( WeaponAnim( data, "ads_up" ) is { } up )
 			{
-				if ( up.Tracks.FirstOrDefault( t => t.Bone.Equals( "tag_ads", StringComparison.OrdinalIgnoreCase ) ) is { } track )
+				static AnimTrack Of( AnimData anim, string bone ) => anim?.Tracks.FirstOrDefault( t => t.Bone.Equals( bone, StringComparison.OrdinalIgnoreCase ) );
+				if ( (Of( up, "tag_ads" ) ?? (Of( WeaponAnim( data, "idle" ), "tag_torso" ) is null ? Of( up, "tag_torso" ) : null)) is { } track )
 				{
-					Span<float> q = stackalloc float[4];
-					Span<float> t = stackalloc float[3];
-					if ( AnimData.Translation( track, up.FrameCount, t ) ) info.AimPosition = new Vector3( t[0], t[1], t[2] );
-					if ( AnimData.Rotation( track, up.FrameCount, q ) ) info.AimRotation = new Rotation( q[0], q[1], q[2], q[3] );
+					info.Hip = PoseAt( track, 0 );
+					info.Aimed = PoseAt( track, up.FrameCount );
 				}
 			}
 
@@ -176,6 +241,14 @@ public sealed partial class Mw2Mount
 			}
 			return info;
 		} );
+	}
+
+	static Transform PoseAt( AnimTrack track, int frame )
+	{
+		Span<float> q = stackalloc float[4];
+		Span<float> t = stackalloc float[3];
+		return new Transform( AnimData.Translation( track, frame, t ) ? new Vector3( t[0], t[1], t[2] ) : default,
+			AnimData.Rotation( track, frame, q ) ? new Rotation( q[0], q[1], q[2], q[3] ) : Rotation.Identity );
 	}
 
 	/// <summary>
