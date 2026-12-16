@@ -237,7 +237,7 @@ public abstract partial class IWGameMount : BaseGameMount
 						var (type, address) = zone.Loaded[at];
 						if ( type is XAssetType.RawFile or XAssetType.ClipMap or XAssetType.ClipMapPvs or XAssetType.MapEnts ) NoteProps( zone, type, address, zone.AssetName( type, address ) );
 						if ( type is not (XAssetType.XModel or XAssetType.Material or XAssetType.Image or XAssetType.LoadedSound or XAssetType.GfxWorld
-							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset or XAssetType.Font or XAssetType.Vehicle) ) continue;
+							or XAssetType.XAnim or XAssetType.Sound or XAssetType.Weapon or XAssetType.Localize or XAssetType.RawFile or XAssetType.Fx or XAssetType.PhysPreset or XAssetType.Font or XAssetType.Vehicle or XAssetType.LightDef) ) continue;
 						var name = zone.AssetName( type, address );
 						// of the raw files, only the levels' vision settings are looked up by name
 						if ( type == XAssetType.RawFile ) NoteNpcs( zone, name );
